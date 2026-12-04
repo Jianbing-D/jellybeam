@@ -94,6 +94,8 @@ import tv.jellybeam.ui.music.rememberNowPlayingTitle
 import uniffi.jellybeam_core.AccountInfo
 import uniffi.jellybeam_core.ViewSnapshot
 
+internal val LocalHomeNavRequester = staticCompositionLocalOf<FocusRequester?> { null }
+
 internal val DRAWER_WIDTH = 272.dp
 private val ENTRY_HEIGHT = 52.dp
 private val ENTRY_GAP = 4.dp
@@ -107,7 +109,7 @@ private val NOW_PLAYING_EXTRA = 10.dp
  * in navigate-vs-switch-server so the renderer never switches on the target, and [isCurrent]
  * drives the same accent dot for both a current [Screen] row and the active-account row.
  */
-private data class DrawerEntry(val label: String, val isCurrent: Boolean, val subline: String? = null, val onSelect: () -> Unit)
+internal data class DrawerEntry(val label: String, val isCurrent: Boolean, val subline: String? = null, val pinned: Boolean = false, val onSelect: () -> Unit)
 
 /** [DrawerEntry.isCurrent] for a [Screen]-targeted row; a pure function, JVM-testable without a
  * Compose runtime.
@@ -193,12 +195,15 @@ internal val LocalDrawerOpenSink = staticCompositionLocalOf<MutableState<Boolean
  * regardless. The closed drawer stays visible as the [MenuSpine] strip.
  */
 @Composable
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun NavDrawerHost(
     currentScreen: Screen,
     libraries: List<ViewSnapshot>,
     onNavigate: (Screen) -> Unit,
     /** Whether this retained layer is visible; hidden layers cancel any pending content restore. */
     isTop: Boolean = true,
+    /** Classic Home paints its brand above the navigation on one continuous backdrop. */
+    overlayHomeNavigation: Boolean = false,
     /** Every locally known account, verbatim; empty until [tv.jellybeam.MainActivity] loads them. */
     accounts: List<AccountInfo> = emptyList(),
     /** Index into [accounts] of the currently active session, or `null` before that's known. */
@@ -256,14 +261,14 @@ fun NavDrawerHost(
     // stability.
     val navEntries = remember(libraries, currentScreen, homeLabel, quickViewLabel, discoverLabel, discoverConfigured, searchLabel, togetherLabel, settingsLabel, nowPlayingLine, onOpenNowPlaying) {
         buildList {
-            add(DrawerEntry(homeLabel, matchesCurrentScreen(Screen.Home, currentScreen)) { onNavigate(Screen.Home) })
+            add(DrawerEntry(homeLabel, matchesCurrentScreen(Screen.Home, currentScreen), pinned = true) { onNavigate(Screen.Home) })
             // docs/32 §2: the preview's door, directly under Home.
             add(DrawerEntry(quickViewLabel, matchesCurrentScreen(Screen.QuickView, currentScreen)) { onNavigate(Screen.QuickView) })
             // docs/29 §9 G3: directly under Home, only while music plays or is paused.
             if (nowPlayingLine != null) add(DrawerEntry(nowPlayingLabel, isCurrent = false, subline = nowPlayingLine, onSelect = onOpenNowPlaying))
             libraries.forEach { view ->
                 val screen = screenForView(view)
-                add(DrawerEntry(view.name, matchesCurrentScreen(screen, currentScreen)) { onNavigate(screen) })
+                add(DrawerEntry(view.name, matchesCurrentScreen(screen, currentScreen), pinned = true) { onNavigate(screen) })
             }
             // docs/14-seerr-discover.md: between libraries and Search, only when configured.
             if (discoverConfigured) {
@@ -289,6 +294,101 @@ fun NavDrawerHost(
         }
     }
     val entries = remember(navEntries, serverEntries) { navEntries + serverEntries }
+
+    val browsePage = when (currentScreen) {
+        Screen.Home, Screen.QuickView, Screen.Discover, Screen.Settings,
+        is Screen.Library, is Screen.MusicLibrary -> true
+        else -> false
+    }
+    if (browsePage) {
+        val currentRequester = remember { FocusRequester() }
+        val currentIndex = navEntries.indexOfFirst { it.isCurrent }.coerceAtLeast(0)
+        var seedHome by remember { mutableStateOf(currentScreen == Screen.Home) }
+        var holdContent by remember { mutableStateOf(seedHome) }
+
+        fun enterContent() {
+            holdContent = false
+            if (!drawerFocusCoordinator.onDrawerClosed(false)) {
+                contentRestoreJob?.cancel()
+                contentRestoreJob = focusScope.launch {
+                    tv.jellybeam.ui.focus.requestFocusWithRetry(focusGate) { contentFocusRequester.requestFocus() }
+                }
+            }
+        }
+
+        LaunchedEffect(isTop) {
+            if (isTop && seedHome) {
+                requestFocusUntilSuccess(focusGate) { currentRequester.requestFocus() }
+                seedHome = false
+            } else if (!isTop) {
+                holdContent = false
+                seedHome = false
+                drawerFocusCoordinator.onDrawerClosed(true)
+            }
+        }
+        val drawerOpenSink = LocalDrawerOpenSink.current
+        DisposableEffect(drawerOpenSink, isTop, isOpen) {
+            if (isTop) drawerOpenSink?.value = isOpen
+            onDispose { if (isTop) drawerOpenSink?.value = false }
+        }
+        BackHandler(enabled = isTop && isOpen) { enterContent() }
+        @Composable
+        fun Navigation(modifier: Modifier = Modifier) {
+            TopNavigationBar(
+                entries = entries,
+                currentIndex = currentIndex,
+                currentRequester = currentRequester,
+                onSelect = { entry ->
+                    if (entry.isCurrent) {
+                        enterContent()
+                    } else {
+                        holdContent = false
+                        drawerFocusCoordinator.onDrawerClosed(true)
+                        entry.onSelect()
+                    }
+                },
+                onEnterContent = ::enterContent,
+                modifier = modifier.onFocusChanged { state ->
+                    if (state.hasFocus && !isOpen) {
+                        holdContent = true
+                        drawerFocusCoordinator.onDrawerOpened()
+                    }
+                    isOpen = state.hasFocus
+                }.focusGroup(),
+            )
+        }
+        @Composable
+        fun Page(modifier: Modifier) {
+            Box(
+                modifier.fillMaxWidth()
+                    .focusRequester(contentFocusRequester)
+                    .focusProperties {
+                        enter = { if (holdContent) FocusRequester.Cancel else FocusRequester.Default }
+                        exit = { if (it == FocusDirection.Up) currentRequester else FocusRequester.Default }
+                    }
+                    .focusRestorer().focusGroup(),
+            ) {
+                CompositionLocalProvider(
+                    LocalHomeNavRequester provides currentRequester,
+                    LocalDrawerFocusCoordinator provides drawerFocusCoordinator,
+                    LocalDrawerLeftEdgeSuppressed provides leftEdgeSuppressed,
+                ) { content() }
+            }
+        }
+        val frame = Modifier.fillMaxSize().padding(bottom = LocalMusicBarInset.current)
+        if (overlayHomeNavigation) {
+            Box(frame) {
+                Page(Modifier.fillMaxSize())
+                Navigation(Modifier.align(Alignment.TopStart).padding(top = HOME_BRAND_HEIGHT))
+            }
+        } else {
+            Column(frame) {
+                Navigation()
+                Page(Modifier.weight(1f))
+            }
+        }
+        return
+    }
 
     fun closeDrawer(navigatingAway: Boolean) {
         isOpen = false

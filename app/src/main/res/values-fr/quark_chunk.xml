@@ -1,0 +1,5 @@
+<resources>
+    <string name="quark_chunk_label">Taille de lecture du CDN Quark</string>
+    <string name="quark_chunk_description">Taille de chaque requête vidéo originale. Appliquée à l’ouverture du flux.</string>
+    <string name="quark_chunk_off">Désactivé</string>
+</resources>

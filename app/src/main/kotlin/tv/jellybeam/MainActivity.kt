@@ -1459,6 +1459,7 @@ private fun JellybeamRoot(
                                 libraries = drawerViews,
                                 onNavigate = navigateFromDrawer,
                                 isTop = isTop,
+                                overlayHomeNavigation = screen == Screen.Home && homeLayout == HomeLayout.CLASSIC,
                                 accounts = accounts,
                                 activeAccountIndex = activeAccountIndex,
                                 onSwitchServer = ::switchServer,

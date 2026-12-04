@@ -36,6 +36,7 @@ import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.R
 import tv.jellybeam.diag.DiagStatus
+import tv.jellybeam.player.QuarkRangeDataSource
 import tv.jellybeam.player.pipController
 import tv.jellybeam.player.subtitleColorArgb
 import tv.jellybeam.ui.focus.focusKey
@@ -289,6 +290,19 @@ internal fun PlaybackSectionContent(state: SettingsUiState, viewModel: SettingsV
             onSelect = viewModel::selectPlaybackQuality,
             chipLabel = { playbackQualityChipLabel(it) },
             chipKey = ::playbackQualityChipKey,
+        )
+        var chunkMiB by remember { mutableStateOf(QuarkRangeDataSource.size(context)) }
+        PresetChipRow(
+            label = stringResource(R.string.quark_chunk_label),
+            description = stringResource(R.string.quark_chunk_description),
+            key = "playback/quark_chunk",
+            options = QuarkRangeDataSource.sizes,
+            selected = chunkMiB,
+            onSelect = {
+                QuarkRangeDataSource.prefs(context).edit().putInt("chunk_mib", it).apply()
+                chunkMiB = it
+            },
+            chipLabel = { if (it == 0) stringResource(R.string.quark_chunk_off) else "$it MiB" },
         )
         LanguageChipRow(
             label = stringResource(R.string.settings_audio_language),

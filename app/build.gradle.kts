@@ -23,7 +23,7 @@ android {
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "tv.jellybeam"
+        applicationId = "tv.jellybeam.range"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = providers.gradleProperty("jellybeam.updateVersionCode").orNull?.toInt() ?: 28

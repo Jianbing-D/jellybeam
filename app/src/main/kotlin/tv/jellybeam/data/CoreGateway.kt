@@ -240,6 +240,10 @@ interface CoreGateway {
      * empty list is a genuinely empty parent; a mirror that is not open yet throws
      * [BrowseNotReady] and a failed query [BrowseFailed] (docs/07 §5).
      */
+    suspend fun liveChannelUrl(id: String, failed: String?): String? = null
+    suspend fun mediaSourceCatalog(itemOrLibraryId: String): MediaSourceCatalog? = null
+    suspend fun unavailableMediaSources(sources: List<MediaFileSource>): Set<String> = emptySet()
+
     suspend fun children(parentId: String, sort: SortOrder, offset: UInt, limit: UInt): List<Card>
 
     /** A bounded slice of [parentId]'s children fetched live, never mirror-backed -- used for
@@ -1095,6 +1099,27 @@ internal class RealCoreGateway(
     override suspend fun fetchServerDetails(): ServerDetails =
         ffi("ffi.fetchServerDetails") { fetchServerDetails() }
 
+    private val mediaSources = MediaSourceRepository()
+
+    override suspend fun liveChannelUrl(id: String, failed: String?): String? {
+        val auth = ffi("ffi.liveSession") { imageUrlPrefix() } ?: return null
+        return mediaSources.liveUrl(auth, id, failed).takeIf { accountEpochs.value.epoch == auth.epoch }
+    }
+
+    override suspend fun mediaSourceCatalog(itemOrLibraryId: String): MediaSourceCatalog? {
+        val auth = ffi("ffi.sourceSession") { imageUrlPrefix() } ?: return null
+        val index = activeAccountIndex() ?: return null
+        val user = listAccounts().getOrNull(index.toInt()) ?: return null
+        if (auth.epoch != accountEpochs.value.epoch) return null
+        return mediaSources.catalog(auth, user.userId, itemOrLibraryId).takeIf { auth.epoch == accountEpochs.value.epoch }
+    }
+
+    override suspend fun unavailableMediaSources(sources: List<MediaFileSource>): Set<String> {
+        if (sources.size < 2) return emptySet()
+        val auth = ffi("ffi.sourceSession") { imageUrlPrefix() } ?: return emptySet()
+        return mediaSources.unavailable(auth, sources).takeIf { auth.epoch == accountEpochs.value.epoch }.orEmpty()
+    }
+
     override suspend fun children(parentId: String, sort: SortOrder, offset: UInt, limit: UInt): List<Card> =
         ffi("ffi.children") { childrenRead(parentId, sort, offset, limit) }.rowsOrThrow()
 
@@ -1119,8 +1144,12 @@ internal class RealCoreGateway(
     override suspend fun setLibraryGridPrefs(viewId: String, prefs: LibraryGridPrefs) =
         ffi("ffi.setLibraryGridPrefs") { setLibraryGridPrefs(viewId, prefs) }
 
-    override suspend fun views(): List<ViewSnapshot> =
-        ffi("ffi.views") { views() }
+    override suspend fun views(): List<ViewSnapshot> {
+        val raw = ffi("ffi.views") { views() }
+        if (raw.none { it.collectionType == "livetv" } || raw.none { it.collectionType == "boxsets" }) return raw
+        val hasCountries = runCatchingCancellable { listCollections().any { it.name.endsWith(tv.jellybeam.nav.COUNTRY_SUFFIX) } }.getOrDefault(false)
+        return if (hasCountries) tv.jellybeam.nav.countryViews(raw) else raw
+    }
 
     override suspend fun hasFavorites(): Boolean =
         ffi("ffi.hasFavorites") { hasFavorites() }

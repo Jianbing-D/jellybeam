@@ -71,6 +71,8 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".player.LiveChannelActivity" android:exported="false" android:screenOrientation="landscape" />
+
         <activity
             android:name=".player.PlaybackActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|screenSize|smallestScreenSize|screenLayout|orientation"

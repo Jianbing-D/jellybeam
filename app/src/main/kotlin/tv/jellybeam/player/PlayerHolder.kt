@@ -626,7 +626,12 @@ class PlayerHolder(
         val mediaSourceFactory = ItemBoundMediaSourceFactory(assFonts, snapFirstSelection = { currentLoadIsResume }) { sink ->
             DefaultMediaSourceFactory(appContext, AssExtractorsFactory(sink, AppGraph.seekIndexStore))
                 .setSubtitleParserFactory(AssAwareSubtitleParserFactory())
-                .setDataSourceFactory(CancelingDataSourceFactory(httpDataSourceFactory, pendingCall, itemGate))
+                .setDataSourceFactory {
+                    QuarkRangeDataSource(
+                        CancelingDataSourceFactory(httpDataSourceFactory, pendingCall, itemGate).createDataSource(),
+                        QuarkRangeDataSource.size(appContext) * 1024L * 1024L,
+                    )
+                }
                 // Media3's DefaultLoadErrorHandlingPolicy gives up after ~3 fast retries, not enough to
                 // ride out a 10-20s Wi-Fi stall; LoadRetryPolicy's longer runway replaces it
                 .setLoadErrorHandlingPolicy(loadErrorHandlingPolicy)

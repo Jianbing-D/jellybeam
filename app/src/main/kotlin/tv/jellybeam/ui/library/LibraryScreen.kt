@@ -172,7 +172,7 @@ fun LibraryScreen(
     val focusGate = LocalFocusGate.current
     val state by viewModel.state.collectAsState()
 
-    if (view.kind != ViewKind.LIBRARY) {
+    if (view.kind != ViewKind.LIBRARY && view.collectionType !in setOf(tv.jellybeam.nav.COUNTRY_GRID, tv.jellybeam.nav.CHANNEL_GRID)) {
         ChannelFolderList(
             view = view,
             state = state,
@@ -393,7 +393,7 @@ fun LibraryScreen(
 
     // `panel == null` leaves an open panel's own Back handling to [LibrarySortStrip] (offered
     // first, LIFO).
-    BackHandler(enabled = isTop && stripOpen && panel == null && state.items.isNotEmpty()) { closeStrip() }
+    BackHandler(enabled = isTop && !drawerOpen && stripOpen && panel == null && state.items.isNotEmpty()) { closeStrip() }
 
     BoxWithConstraints(
         modifier = Modifier

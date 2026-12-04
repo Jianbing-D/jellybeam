@@ -51,6 +51,7 @@ import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
 import tv.jellybeam.i18n.rememberUiStrings
 import tv.jellybeam.ui.cards.focusRing
+import tv.jellybeam.ui.nav.LocalHomeNavRequester
 import tv.jellybeam.ui.focus.LocalFocusGate
 import tv.jellybeam.ui.focus.requestFocusWithRetry
 import uniffi.jellybeam_core.Decade
@@ -109,6 +110,7 @@ internal fun LibrarySortStrip(
     onCloseStrip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val topNavigation = LocalHomeNavRequester.current
     val focusGate = LocalFocusGate.current
     val scope = rememberCoroutineScope()
 
@@ -208,7 +210,10 @@ internal fun LibrarySortStrip(
                     when (event.key) {
                         Key.DirectionLeft -> focusIndex <= 0
                         Key.DirectionRight -> focusIndex >= rowSize - 1
-                        Key.DirectionUp -> focusRow == StripRow.SORT
+                        Key.DirectionUp -> if (focusRow == StripRow.SORT) {
+                            if (panel == null) topNavigation?.requestFocus()
+                            true
+                        } else false
                         Key.DirectionDown -> when {
                             // SORT -> FILTER and FILTER -> an open panel are plain focus traversal.
                             focusRow == StripRow.SORT -> false

@@ -1,0 +1,5 @@
+<resources>
+    <string name="quark_chunk_label">Quark CDN read size</string>
+    <string name="quark_chunk_description">Size of each original-video request. Takes effect when opening a stream.</string>
+    <string name="quark_chunk_off">Off</string>
+</resources>

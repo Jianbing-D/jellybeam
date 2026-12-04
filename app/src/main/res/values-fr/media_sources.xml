@@ -1,0 +1,8 @@
+<resources>
+    <string name="media_source_label">Source de lecture</string>
+    <string name="media_source_single">Source de lecture · %1$s</string>
+    <string name="media_source_selected">✓ %1$s</string>
+    <string name="media_source_unavailable">Source indisponible</string>
+    <string name="media_source_unavailable_label">%1$s · indisponible</string>
+    <string name="media_source_checking">Vérification des sources…</string>
+</resources>

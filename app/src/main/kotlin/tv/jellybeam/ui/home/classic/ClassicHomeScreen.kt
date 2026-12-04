@@ -72,6 +72,10 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import tv.jellybeam.ui.nav.HOME_BRAND_HEIGHT
+import tv.jellybeam.ui.nav.HOME_NAV_HEIGHT
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -133,6 +137,7 @@ import tv.jellybeam.ui.focus.restoreNow
 import tv.jellybeam.ui.home.common.DrawerFocusRestore
 import tv.jellybeam.ui.home.common.EmptyLibraryState
 import tv.jellybeam.ui.home.common.HomeClock
+import tv.jellybeam.ui.nav.LocalHomeNavRequester
 import tv.jellybeam.ui.home.common.HomeMarks
 import tv.jellybeam.ui.home.common.homeRevealStart
 import tv.jellybeam.ui.home.common.HomeSyncStatusPill
@@ -142,9 +147,6 @@ import uniffi.jellybeam_core.Card
 
 /** The cross-screen safe area. */
 private val PAGE_MARGIN = 40.dp
-
-/** Top inset for the scrolling column's content ([HomeMasthead] renders above this). */
-private val TOP_SAFE_AREA = 22.dp
 
 /** Tightened so more shelves/cards fit per screen without shrinking cards below
  * [POSTER_CELL_WIDTH]/`CardFormatting.resumeCardWidthDp`.
@@ -169,7 +171,7 @@ private val HERO_HEIGHT = 280.dp
 private val HERO_INSET = PAGE_MARGIN
 
 /** Text column's offset from the hero's own top edge, not the screen's. */
-private val HERO_TEXT_TOP_OFFSET = 93.dp
+private val HERO_TEXT_TOP_OFFSET = 33.dp
 private val HERO_BUTTON_GAP = 16.dp
 private const val HERO_TEXT_COLUMN_WIDTH_FRACTION = 0.6f
 
@@ -370,10 +372,6 @@ internal fun ClassicHomeScreen(
     // measured/placed.
     var shelf0FirstCellPositioned by remember { mutableStateOf(false) }
     val homeScrollState = rememberScrollState()
-    // [HomeMasthead]'s measured wordmark+clock row height, so the still-pinned sync-status pill
-    // can sit relative to it rather than a guessed constant.
-    var mastheadRowHeight by remember { mutableStateOf(0.dp) }
-
     val continueWatchingTitle = stringResource(R.string.shelf_continue_watching)
     val nextUpTitle = stringResource(R.string.shelf_next_up)
     val favoritesTitle = stringResource(R.string.shelf_favorites)
@@ -535,6 +533,7 @@ internal fun ClassicHomeScreen(
     // on every hero<->shelf-0 move that fought the newly-focused card's own bring-into-view. Only
     // the top region triggers it, and only on the false->true hasFocus edge, so moves within it
     // can't relaunch it.
+    val topNavigation = LocalHomeNavRequester.current
     var topRegionHadFocus by remember { mutableStateOf(false) }
     // An organic D-pad move up from a shelf cell enters the hero at scroll=0, then the framework's
     // focus-triggered bring-into-view animates the column to scroll=82 for the Resume button,
@@ -612,6 +611,11 @@ internal fun ClassicHomeScreen(
             // fully mounted this returns unhandled immediately -- default D-pad handling, unchanged.
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (event.key == Key.DirectionUp && topNavigation != null &&
+                    (topRegionHadFocus || (shelves.isEmpty() && hero == null))
+                ) {
+                    return@onPreviewKeyEvent topNavigation.requestFocus()
+                }
                 val direction = when (event.key) {
                     Key.DirectionDown -> FocusDirection.Down
                     Key.DirectionUp -> FocusDirection.Up
@@ -636,7 +640,16 @@ internal fun ClassicHomeScreen(
     ) {
         val screenWidth = maxWidth
         val shelfWidthDp = (screenWidth - PAGE_MARGIN * 2).value
-        val heroHeight = HERO_HEIGHT
+        val chromeHeight = HOME_BRAND_HEIGHT + HOME_NAV_HEIGHT
+        val heroHeight = HERO_HEIGHT - HOME_BRAND_HEIGHT
+        if (hero != null) {
+            HeroBackdrop(hero, screenWidth, Modifier.fillMaxWidth().height(chromeHeight + heroHeight)
+                .drawWithContent {
+                    clipRect(bottom = maxOf(chromeHeight.toPx(), size.height - homeScrollState.value)) {
+                        this@drawWithContent.drawContent()
+                    }
+                }.graphicsLayer { alpha = contentRevealAlpha })
+        }
 
         // Deliberately an eager scrolling Column, not a LazyColumn: a LazyColumn measured worse on
         // the reference hardware (scrolling back up recomposes each returning shelf synchronously
@@ -649,28 +662,12 @@ internal fun ClassicHomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(top = chromeHeight)
                 .verticalScroll(homeScrollState)
-                // The hero starts flush at the top of the scroll content (no top padding);
-                // [HomeMasthead] floats on the hero instead of pushing it down. Bottom clearance is
-                // deliberately larger than a plain inter-shelf gap: the last shelf's own focus
-                // ring/scale/shadow need room to clear the screen edge without clipping.
                 .padding(bottom = BOTTOM_CONTENT_PADDING),
             verticalArrangement = Arrangement.spacedBy(SHELF_GAP),
         ) {
-            // [HomeMasthead] below sits outside the `graphicsLayer`-alpha Column: it's visible
-            // throughout [chrome.isLoading] and must never blink. Everything arriving with the
-            // first snapshot (sync pill, hero, shelves) nests in the inner Column so one
-            // `graphicsLayer` fades them in together; its `verticalArrangement` reproduces the
-            // outer Column's [SHELF_GAP] so wrapping adds no spacing change.
-            //
-            // This Box is the one region both [HomeLoadingSkeleton] and the real content occupy --
-            // a Box, not two Column siblings, so the two cross-fade in place instead of stacking
-            // and doubling the scroll region while both are composed. [HomeLoadingSkeleton]'s alpha
-            // is the exact inverse of [contentRevealAlpha].
-            //
-            // [HomeMasthead] is declared last among this Box's children so it draws on top of both
-            // the skeleton and the real hero, and renders unconditionally since it must never
-            // itself blink.
+            // Skeleton and shelves share one viewport and cross-fade as the first snapshot arrives.
             Box(modifier = Modifier.fillMaxWidth()) {
                 if (showLoadingSkeleton) {
                     HomeLoadingSkeleton(
@@ -682,7 +679,7 @@ internal fun ClassicHomeScreen(
                 Column(
                     modifier = Modifier
                         .graphicsLayer { alpha = contentRevealAlpha }
-                        .padding(top = contentTopInset(hero)),
+                        .padding(top = if (hero == null) SHELF_GAP else 0.dp),
                     verticalArrangement = Arrangement.spacedBy(SHELF_GAP),
                 ) {
                     if (shelves.isEmpty() && !chrome.isLoading) {
@@ -709,7 +706,6 @@ internal fun ClassicHomeScreen(
                         ) {
                             HeroBanner(
                                 card = hero,
-                                widthDp = screenWidth,
                                 heightDp = heroHeight,
                                 onOpenDetail = onOpenDetail,
                                 memory = memory,
@@ -767,41 +763,17 @@ internal fun ClassicHomeScreen(
                     }
                 }
 
-                // The floating masthead, declared last (draws on top), outside the alpha-gated
-                // Column (never blinks).
-                HomeMasthead(
-                    showClock = chrome.showClock,
-                    modifier = Modifier.align(Alignment.TopStart),
-                    onRowHeightMeasured = { mastheadRowHeight = it },
-                )
             }
         }
         }
 
-        // A sibling of the scrolling Column, not nested in the [contentRevealAlpha]-gated inner
-        // Column: it must stay visible during the loading skeleton. Pinned top-end, independent of
-        // scroll position, never overlapping the hero's bottom-left title/buttons or the top-left
-        // wordmark. Text comes from [tv.jellybeam.ui.home.common.HomeChrome.loadingStatusText] while loading, else the sync's
-        // own progress line while a background sync is still running post-reveal; `null` once
-        // neither applies.
         val syncingLabel = stringResource(R.string.home_syncing)
         val syncStatusPillText = when {
             chrome.isLoading -> chrome.loadingStatusText
             chrome.isSyncing -> chrome.syncProgressText ?: syncingLabel
             else -> null
         }
-        // The clock lives in [HomeMasthead] (shares a row with the wordmark), so only the
-        // sync-status pill is here, offset down by [mastheadRowHeight] plus a 6dp gap so it reads
-        // as "below the clock" even though the two don't share a container.
-        if (syncStatusPillText != null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = TOP_SAFE_AREA + mastheadRowHeight + 6.dp, end = PAGE_MARGIN),
-            ) {
-                HomeSyncStatusPill(text = syncStatusPillText)
-            }
-        }
+        HomeMasthead(showClock = chrome.showClock, syncText = syncStatusPillText)
     }
 }
 
@@ -842,45 +814,22 @@ private fun homeRefreshFallback(
     return homeFallback()
 }
 
-/**
- * Replacement for the solid header band: the logo lockup floats directly over the hero on a top
- * gradient. A short top-down [MASTHEAD_GRADIENT_BRUSH] wash (shorter than
- * [tv.jellybeam.ui.theme.BackdropScrim]'s hero scrim) keeps [JellybeamHeaderLockup] legible over
- * bright art. Renders outside the [contentRevealAlpha]-gated Column (never blinks) and last among
- * its Box siblings.
- *
- * One Row, wordmark start / clock end via `SpaceBetween`, so the clock scrolls away with the
- * wordmark/hero as one unit instead of staying pinned alone. [onRowHeightMeasured] reports this
- * row's measured height back to [ClassicHomeScreen] so the sync-status pill can sit just below the clock.
- */
+/** The pinned brand row shares the hero backdrop with the navigation directly below it. */
 @Composable
 private fun HomeMasthead(
     showClock: Boolean,
-    modifier: Modifier = Modifier,
-    onRowHeightMeasured: (Dp) -> Unit = {},
+    syncText: String?,
 ) {
-    val density = LocalDensity.current
-    Box(modifier = modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(MASTHEAD_HEIGHT)
-                .background(MASTHEAD_GRADIENT_BRUSH),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = TOP_SAFE_AREA, start = PAGE_MARGIN, end = PAGE_MARGIN)
-                .onGloballyPositioned { coordinates ->
-                    onRowHeightMeasured(with(density) { coordinates.size.height.toDp() })
-                },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            JellybeamHeaderLockup()
-            if (showClock) {
-                HomeClock()
-            }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(HOME_BRAND_HEIGHT)
+            .background(MASTHEAD_GRADIENT_BRUSH).padding(horizontal = PAGE_MARGIN),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        JellybeamHeaderLockup()
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (syncText != null) HomeSyncStatusPill(text = syncText)
+            if (showClock) HomeClock()
         }
     }
 }
@@ -948,74 +897,14 @@ private fun SkeletonShelf(pulseAlpha: State<Float>, tileWidth: Dp, tileHeight: D
     }
 }
 
-/**
- * docs/07 §1's hero banner: full-bleed backdrop ([CardFormatting.backdropArtSource], the same
- * chain Detail's header uses) with [BackdropScrim] so title/metadata/buttons read while the art's
- * right-hand third stays bright, a mono pistachio eyebrow, the item name, a metadata line
- * ([CardFormatting.heroMetaLine]), a resume progress bar + remaining-time label when resumable,
- * and two buttons: Resume/Play (launches [PlaybackActivity] directly) and More Info (delegates to
- * [onOpenDetail]). Buttons are plain focusable composables placed above shelf 0's LazyColumn item.
- *
- * The text column is top-aligned at [HERO_TEXT_TOP_OFFSET] from the hero's own top edge, now that
- * [HERO_HEIGHT] is fixed rather than a fraction of viewport height.
- */
 @Composable
-private fun HeroBanner(
-    card: Card,
-    widthDp: Dp,
-    heightDp: Dp,
-    onOpenDetail: (Card) -> Unit,
-    /** docs/15-focus-and-selection.md §5 -- both buttons register under
-     * `"hero:primary"`/`"hero:secondary"`.
-     */
-    memory: FocusMemory,
-    /** Attached to the primary (Resume/Play) button -- §2 rule 3's declared fallback when there is
-     * no restore key.
-     */
-    primaryFocusRequester: FocusRequester,
-) {
+private fun HeroBackdrop(card: Card, widthDp: Dp, modifier: Modifier) {
     val density = LocalDensity.current
-    // Computed inline rather than remembered so a refreshed Card with the same id recomputes
-    // instead of
-    // showing the first composition's stale value (docs/07-home-browse-behavior.md §1).
     val artSource = CardFormatting.backdropArtSource(card)
-    val strings = rememberUiStrings()
-    val metaLine = CardFormatting.heroMetaLine(strings, card)
-    val isResumable = CardFormatting.heroIsResumable(card)
-    val progress = CardFormatting.watchProgress(card)
-    val timingLabel = CardFormatting.resumeTimingLabel(strings, card)
-    val isEpisode = card.itemType == "Episode"
-    val seriesName = card.seriesName
-    // "CONTINUE · <SERIES NAME>" for an episode, bare "CONTINUE" otherwise -- the hero is always
-    // sourced from the core's [ClassicContent.hero].
-    val continueEyebrow = stringResource(R.string.home_continue_eyebrow)
-    val eyebrowText = if (isEpisode && !seriesName.isNullOrBlank()) {
-        "$continueEyebrow · ${seriesName.uppercaseUi()}"
-    } else {
-        continueEyebrow
-    }
-    val accent = LocalAccent.current
-    val primaryLabel = stringResource(if (isResumable) R.string.hero_resume else R.string.hero_play)
-    val moreInfoLabel = stringResource(R.string.hero_more_info)
-    // Full-bleed at screen width, not a fixed 1280 -- bucketed so a window-size change doesn't
-    // fragment
-    // the server's image cache with one-off widths.
     val backdropWidth = remember(widthDp, density) {
         CardFormatting.bucketedImageWidth(with(density) { widthDp.roundToPx() })
     }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(heightDp),
-    ) {
-        // Keyed Crossfade: when the hero card changes (a return to Home after watching something
-        // reorders
-        // Continue Watching), the old backdrop fades into the new one instead of hard-swapping;
-        // buttons/
-        // text swap instantly. Keyed on art identity, not the whole Card, so a same-item progress
-        // update
-        // never re-fades.
+    Box(modifier) {
         Crossfade(
             targetState = Pair(artSource, card.blurhash),
             animationSpec = tween(HERO_ART_CROSSFADE_MS),
@@ -1036,6 +925,53 @@ private fun HeroBanner(
         // Two-layer scrim: near-opaque under the (Start-aligned) text column, clear over the art's
         // right-hand third.
         BackdropScrim(textColumnSide = Alignment.Start)
+    }
+}
+
+/**
+ * docs/07 §1's hero banner: full-bleed backdrop ([CardFormatting.backdropArtSource], the same
+ * chain Detail's header uses) with [BackdropScrim] so title/metadata/buttons read while the art's
+ * right-hand third stays bright, a mono pistachio eyebrow, the item name, a metadata line
+ * ([CardFormatting.heroMetaLine]), a resume progress bar + remaining-time label when resumable,
+ * and two buttons: Resume/Play (launches [PlaybackActivity] directly) and More Info (delegates to
+ * [onOpenDetail]). Buttons are plain focusable composables placed above shelf 0's LazyColumn item.
+ *
+ * The text column is top-aligned at [HERO_TEXT_TOP_OFFSET] from the hero's own top edge, now that
+ * [HERO_HEIGHT] is fixed rather than a fraction of viewport height.
+ */
+@Composable
+private fun HeroBanner(
+    card: Card,
+    heightDp: Dp,
+    onOpenDetail: (Card) -> Unit,
+    /** docs/15-focus-and-selection.md §5 -- both buttons register under
+     * `"hero:primary"`/`"hero:secondary"`.
+     */
+    memory: FocusMemory,
+    /** Attached to the primary (Resume/Play) button -- §2 rule 3's declared fallback when there is
+     * no restore key.
+     */
+    primaryFocusRequester: FocusRequester,
+) {
+    val strings = rememberUiStrings()
+    val metaLine = CardFormatting.heroMetaLine(strings, card)
+    val isResumable = CardFormatting.heroIsResumable(card)
+    val progress = CardFormatting.watchProgress(card)
+    val timingLabel = CardFormatting.resumeTimingLabel(strings, card)
+    val isEpisode = card.itemType == "Episode"
+    val seriesName = card.seriesName
+    // "CONTINUE · <SERIES NAME>" for an episode, bare "CONTINUE" otherwise -- the hero is always
+    // sourced from the core's [ClassicContent.hero].
+    val continueEyebrow = stringResource(R.string.home_continue_eyebrow)
+    val eyebrowText = if (isEpisode && !seriesName.isNullOrBlank()) {
+        "$continueEyebrow · ${seriesName.uppercaseUi()}"
+    } else {
+        continueEyebrow
+    }
+    val accent = LocalAccent.current
+    val primaryLabel = stringResource(if (isResumable) R.string.hero_resume else R.string.hero_play)
+    val moreInfoLabel = stringResource(R.string.hero_more_info)
+    Box(modifier = Modifier.fillMaxWidth().height(heightDp)) {
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)

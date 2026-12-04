@@ -1091,6 +1091,17 @@ class DetailViewModelTest {
     // -- Detail action menu (docs/19-detail-action-menu.md §3.3) -----------
 
     @Test
+    fun `unavailable or pending file cannot launch through the detail menu`() = runTest {
+        val episode = testCard(id = "episode-a", itemType = "Episode", positionTicks = 500)
+        withDetailViewModel(detailViewModel(FakeCoreGateway(), episode)) { viewModel ->
+            viewModel.openMenu(allowPlayback = false)
+            val actions = viewModel.state.value.menu!!.model.groups.flatMap { it.rows }.map { it.action }
+            assertFalse(actions.any { it is MenuAction.PlayFromBeginning || it is MenuAction.WatchTogether })
+            assertTrue(actions.contains(MenuAction.AddFavorite))
+        }
+    }
+
+    @Test
     fun `collections, admin status, and membership are loaded once in init`() = runTest {
         val movie = testCard(id = "movie-1", itemType = "Movie")
         val gateway = FakeCoreGateway(

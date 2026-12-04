@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.jellybeam_core.Card
 import uniffi.jellybeam_core.ChangeEvent
@@ -105,6 +107,7 @@ data class DetailUiState(
      * pill and the resume season. Series-only, published with [seasonStats] in one write.
      */
     val seriesPlay: SeriesPlayTarget? = null,
+    val primaryHasSources: Boolean = false,
     /** docs/11 §12 / docs/19: the core's per-season counts for the chip markers and the series-scope menu. */
     val seasonStats: List<SeasonStats> = emptyList(),
     /**
@@ -223,6 +226,22 @@ class DetailViewModel(
 
     private val _state = MutableStateFlow(DetailUiState(card = card))
     val state: StateFlow<DetailUiState> = _state.asStateFlow()
+
+    private val groupedLock = Mutex()
+    private var groupedSeries: GroupedSeries? = null
+    private var groupChecked = false
+
+    private suspend fun grouped(seriesId: String): GroupedSeries? = groupedLock.withLock {
+        if (!groupChecked) {
+            val catalog = runCatchingCancellable { gateway.mediaSourceCatalog(seriesId) }.getOrNull()
+            groupedSeries = catalog?.let { GroupedSeries.read(gateway, seriesId, it) }
+            groupChecked = true
+        }
+        groupedSeries
+    }
+
+    private suspend fun readSummary(seriesId: String): SeriesSummary =
+        grouped(seriesId)?.summary() ?: gateway.seriesSummary(seriesId, replay = false)
 
     /**
      * The season the viewer last tapped (docs/19: menu scope = the viewer's pick, only while it is
@@ -440,7 +459,7 @@ class DetailViewModel(
      */
     private suspend fun loadSummary(seriesId: String) {
         val seq = ++summarySeq
-        val summary = browse { gateway.seriesSummary(seriesId, replay = false) }
+        val summary = browse { readSummary(seriesId) }
         publishSummary(seq, summary, failed = summary == null)
     }
 
@@ -486,7 +505,7 @@ class DetailViewModel(
         if (seq <= publishedSummarySeq) return
         publishedSummarySeq = seq
         recordRead(ReadSource.SUMMARY, seq, ok = !failed)
-        _state.update { it.copy(seriesPlay = summary?.target, seasonStats = summary?.seasons.orEmpty(), summarySettled = true) }
+        _state.update { it.copy(seriesPlay = summary?.target, primaryHasSources = summary?.target?.episode?.id in groupedSeries?.sourceChoices.orEmpty(), seasonStats = summary?.seasons.orEmpty(), summarySettled = true) }
         summaryResolved = true
         syncSelection(resyncEpisodes = true)
     }
@@ -520,6 +539,7 @@ class DetailViewModel(
             }
         }
         // Hoisted out of the `any {}` lambdas so a burst of N ids doesn't rebuild this set N times.
+        if (groupedSeries != null && event is ChangeEvent.Upserted && event.libraryId == card.libraryId) return true
         val knownIds = knownIds()
         return when (val change = DetailFormatting.collectionChange(event, card.id, card.itemType == SERIES_ITEM_TYPE, knownIds, card.libraryId)) {
             DetailFormatting.CollectionChange.Affects -> true
@@ -533,7 +553,7 @@ class DetailViewModel(
 
     private fun knownIds(): Set<String> {
         val state = _state.value
-        val ids = mutableSetOf<String>()
+        val ids = groupedSeries?.memberIds.orEmpty().toMutableSet()
         state.seasons.mapTo(ids) { it.id }
         DetailFormatting.visibleEpisodes(state.seasonEpisodes, state.showVirtualEpisodes).mapTo(ids) { it.id }
         state.seriesPlay?.let { ids += it.episode.id }
@@ -544,6 +564,7 @@ class DetailViewModel(
     }
 
     private suspend fun refreshQuietly(seriesId: String) {
+        groupedLock.withLock { groupChecked = false }
         val seasonsSeqNow = ++seasonsSeq
         // A failed read keeps the current seasons; the scheduler's loop must not see the throw.
         val seasons = runCatchingCancellable { readSeasons(seriesId) }.getOrNull()
@@ -553,7 +574,7 @@ class DetailViewModel(
         // series can move the Play pick and the counts.
         val seq = ++summarySeq
         val summary = try {
-            gateway.seriesSummary(seriesId, replay = false)
+            readSummary(seriesId)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -565,7 +586,7 @@ class DetailViewModel(
 
     /** The series' seasons as the chip row shows them ([inIndexOrder]). */
     private suspend fun readSeasons(seriesId: String): List<Card> =
-        inIndexOrder(gateway.children(seriesId, SortOrder.INDEX_NUMBER, 0u, UInt.MAX_VALUE))
+        grouped(seriesId)?.seasons ?: inIndexOrder(gateway.children(seriesId, SortOrder.INDEX_NUMBER, 0u, UInt.MAX_VALUE))
 
     /**
      * Deduped (a repeated id can't survive a row's keys) and by index with unnumbered rows last; the
@@ -650,7 +671,7 @@ class DetailViewModel(
         val gen = ++selectionGen
         _state.update { it.copy(requestedSeasonId = seasonId) }
         viewModelScope.launch {
-            val fetched = browse { inIndexOrder(gateway.seasonEpisodes(seasonId)) }
+            val fetched = browse { groupedSeries?.episodes?.get(seasonId) ?: inIndexOrder(gateway.seasonEpisodes(seasonId)) }
             // A failed re-read of the shown season keeps it; a failed switch lands the season empty and says so.
             if (fetched == null && quiet && _state.value.selectedSeasonId == seasonId) return@launch
             publishEpisodes(gen, seasonId, fetched ?: emptyList(), failed = fetched == null)
@@ -699,7 +720,7 @@ class DetailViewModel(
     }
 
     /** Opens the panel; focus per docs/19 §1.2, seeded from state with no new fetch (§3.1). */
-    fun openMenu() {
+    fun openMenu(allowPlayback: Boolean = true) {
         val state = _state.value
         val scopeSeason = currentScopeSeason()
         val scopeEpisodes = if (scopeSeason != null) DetailFormatting.visibleEpisodes(state.seasonEpisodes, state.showVirtualEpisodes) else emptyList()
@@ -711,7 +732,7 @@ class DetailViewModel(
             scopeEpisodes = scopeEpisodes,
             seasonStats = state.seasonStats,
             seriesTarget = state.seriesPlay?.episode,
-            primaryAction = DetailFormatting.resolvePrimaryAction(strings, state.card, state.seriesPlay),
+            primaryAction = if (allowPlayback) DetailFormatting.resolvePrimaryAction(strings, state.card, state.seriesPlay) else DetailFormatting.PrimaryAction.None,
             isFavorite = state.card.isFavorite,
             hasCollections = state.collections.isNotEmpty(),
             isAdministrator = state.isAdministrator,
@@ -884,7 +905,7 @@ class DetailViewModel(
         if (randomJob?.isActive == true) return
         val pool = randomPool
         randomJob = viewModelScope.launch {
-            val candidates = pool ?: runCatchingCancellable { gateway.seriesEpisodes(card.id) }.getOrNull().orEmpty()
+            val candidates = pool ?: groupedSeries?.episodes?.values?.flatten() ?: runCatchingCancellable { gateway.seriesEpisodes(card.id) }.getOrNull().orEmpty()
             val target = pickRandom(candidates, random)
             if (target != null) startPlayback(target.id, startFromBeginning = false) else closeMenu()
         }

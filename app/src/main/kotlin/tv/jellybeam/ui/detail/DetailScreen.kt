@@ -288,6 +288,26 @@ fun DetailScreen(
     onRemoved: () -> Unit = {},
     /** docs/28 §1: opens the lobby holding this item id from that resume position. */
     onWatchTogether: (String, Long) -> Unit = { _, _ -> },
+) {
+    val sources = rememberPhysicalSources(card, isTop)
+    val physical = sources.selectedCard
+    androidx.compose.runtime.key(physical.id) {
+        PhysicalDetailScreen(
+            physical, onOpenDetail, onOpenPerson, isTop, onRemoved, onWatchTogether,
+            sources = sources,
+        )
+    }
+}
+
+@Composable
+private fun PhysicalDetailScreen(
+    card: Card,
+    onOpenDetail: (Card) -> Unit,
+    onOpenPerson: (PersonInfo) -> Unit,
+    isTop: Boolean,
+    onRemoved: () -> Unit,
+    onWatchTogether: (String, Long) -> Unit,
+    sources: PhysicalSources,
     viewModel: DetailViewModel = viewModel(
         key = "detail-${card.id}",
         factory = DetailViewModelFactory(AppGraph.gateway, card, AppGraph.strings, LocalContext.current.applicationContext),
@@ -354,11 +374,16 @@ fun DetailScreen(
         menuWasOpen = false
         composedMenu = null
     }
+    val context = LocalContext.current
     LaunchedEffect(pendingPlayback) {
         pendingPlayback?.let { pending ->
             dropPanelForNavigation()
             PerfLog.markStartup("playback.click")
-            PlaybackActivity.launch(pending.targetId, startFromBeginning = pending.startFromBeginning)
+            if (pending.targetId == card.id && sources.blockedLabel != null) {
+                Toast.makeText(context, sources.blockedLabel, Toast.LENGTH_SHORT).show()
+            } else {
+                PlaybackActivity.launch(pending.targetId, startFromBeginning = pending.startFromBeginning)
+            }
             viewModel.consumePendingPlayback()
         }
     }
@@ -370,7 +395,6 @@ fun DetailScreen(
         }
     }
     // docs/19 §1.3: a remote trailer opens in the system's player; the panel drops at once, as for any row that leaves the page.
-    val context = LocalContext.current
     LaunchedEffect(pendingTrailerUrl) {
         pendingTrailerUrl?.let { url ->
             dropPanelForNavigation()
@@ -381,7 +405,11 @@ fun DetailScreen(
     LaunchedEffect(pendingWatchTogether) {
         pendingWatchTogether?.let { pending ->
             dropPanelForNavigation()
-            onWatchTogether(pending.targetId, pending.resumeTicks)
+            if (pending.targetId == card.id && sources.blockedLabel != null) {
+                Toast.makeText(context, sources.blockedLabel, Toast.LENGTH_SHORT).show()
+            } else {
+                onWatchTogether(pending.targetId, pending.resumeTicks)
+            }
             viewModel.consumePendingWatchTogether()
         }
     }
@@ -430,7 +458,7 @@ fun DetailScreen(
         if (event.type == KeyEventType.KeyUp) {
             if (menu == null) {
                 memory.captureInvoker()
-                viewModel.openMenu()
+                viewModel.openMenu(allowPlayback = sources.blockedLabel == null)
             } else {
                 viewModel.closeMenu()
             }
@@ -444,7 +472,7 @@ fun DetailScreen(
         // lifetime (not just [menuOpen]'s target state) so each body's refresh guard can gate on
         // it.
         val panelOpen = menu != null || composedMenu != null
-        DetailPage(ui, card.itemType, viewModel, onOpenDetail, onOpenPerson, isTop, memory, contentEndInset, contentWidth, panelOpen)
+        DetailPage(ui, card.itemType, viewModel, onOpenDetail, onOpenPerson, isTop, memory, contentEndInset, contentWidth, panelOpen, sources)
 
         // The live model while open, the last-known one while the panel is still sliding out.
         (menu ?: composedMenu)?.let { shown ->
@@ -507,6 +535,7 @@ private fun DetailPage(
     contentEndInset: Dp,
     contentWidth: Dp,
     panelOpen: Boolean,
+    sources: PhysicalSources,
 ) {
     val state = ui.value
     when (itemType) {
@@ -524,6 +553,7 @@ private fun DetailPage(
             contentEndInset = contentEndInset,
             contentWidth = contentWidth,
             panelOpen = panelOpen,
+            sources = sources,
         )
         SERIES_ITEM_TYPE -> {
             // docs/09 `show_virtual_episodes`: the one display list, rebuilt only when its inputs change.
@@ -544,6 +574,7 @@ private fun DetailPage(
                 seasonStats = state.seasonStats,
                 showVirtualEpisodes = state.showVirtualEpisodes == true,
                 seriesPlay = state.seriesPlay,
+                primaryHasSources = state.primaryHasSources,
                 summarySettled = state.summarySettled,
                 listError = state.listError,
                 similar = state.similar,
@@ -589,6 +620,7 @@ private fun DetailPage(
             contentEndInset = contentEndInset,
             contentWidth = contentWidth,
             panelOpen = panelOpen,
+            sources = sources,
         )
     }
 }
@@ -611,6 +643,7 @@ private fun EpisodeDetailScreen(
     contentEndInset: Dp,
     contentWidth: Dp,
     panelOpen: Boolean,
+    sources: PhysicalSources,
 ) {
     val focusGate = LocalFocusGate.current
     // docs/19 §1.5 FIX D: whole-cards-only windowing is only active while the panel is open.
@@ -618,7 +651,10 @@ private fun EpisodeDetailScreen(
     val strings = rememberUiStrings()
     // Keyed on the whole live [card], not its id: a refreshed Card must recompute rather than show
     // a stale value (docs/07-home-browse-behavior.md §1).
-    val primaryAction = remember(strings, card) { DetailFormatting.resolvePrimaryAction(strings, card, null) }
+    val primaryAction = remember(strings, card, sources.blockedLabel) {
+        if (sources.blockedLabel != null) DetailFormatting.PrimaryAction.Unavailable(strings.get(sources.blockedLabel))
+        else DetailFormatting.resolvePrimaryAction(strings, card, null)
+    }
     val hasResume = primaryAction is DetailFormatting.PrimaryAction.Playable && primaryAction.hasProgress
     val eyebrow = DetailFormatting.episodeEyebrow(strings, card.seriesName, card.parentIndexNumber, card.indexNumber)
     val metaItems = DetailFormatting.episodeHeaderItems(strings, card.productionYear, card.runtimeTicks, detail?.officialRating, detail?.genres.orEmpty())
@@ -835,9 +871,10 @@ private fun EpisodeDetailScreen(
                             focusRequester = initialFocusRequester,
                             doorFocusRequester = doorFocusRequester,
                             memory = memory,
-                            onOpenMenu = { memory.captureInvoker(); viewModel.openMenu() },
+                            onOpenMenu = { memory.captureInvoker(); viewModel.openMenu(allowPlayback = sources.blockedLabel == null) },
                         )
                     }
+                    SourceRow(sources, memory)
                     OverviewBlock(
                         text = DetailFormatting.overview(card, detail),
                         color = JellybeamTheme.Panna2,
@@ -1078,6 +1115,7 @@ private fun SeriesDetailScreen(
     seasonStats: List<SeasonStats>,
     showVirtualEpisodes: Boolean,
     seriesPlay: SeriesPlayTarget?,
+    primaryHasSources: Boolean,
     summarySettled: Boolean,
     listError: Boolean,
     similar: List<Card>,
@@ -1326,7 +1364,9 @@ private fun SeriesDetailScreen(
                             },
                         )
                         SeriesActionRow(
-                            card = card,
+                            onChooseSource = if (primaryHasSources && seriesPlay != null) {
+                                { onOpenDetail(seriesPlay.episode) }
+                            } else null,
                             action = primaryAction,
                             primaryPending = !summarySettled,
                             focusRequester = if (seedTarget == DetailFormatting.FocusSeedTarget.PRIMARY) initialFocusRequester else null,
@@ -1484,7 +1524,7 @@ private fun seriesRefreshFallback(
  */
 @Composable
 private fun SeriesActionRow(
-    card: Card,
+    onChooseSource: (() -> Unit)?,
     action: DetailFormatting.PrimaryAction,
     primaryPending: Boolean,
     focusRequester: FocusRequester?,
@@ -1517,7 +1557,9 @@ private fun SeriesActionRow(
                 label = label,
                 enabled = action is DetailFormatting.PrimaryAction.Playable,
                 onClick = {
-                    if (action is DetailFormatting.PrimaryAction.Playable) {
+                    if (onChooseSource != null) {
+                        onChooseSource()
+                    } else if (action is DetailFormatting.PrimaryAction.Playable) {
                         PerfLog.markStartup("playback.click")
                         PlaybackActivity.launch(action.targetId)
                     }
@@ -1525,7 +1567,7 @@ private fun SeriesActionRow(
                 memory = memory,
                 key = "action:primary",
                 focusRequester = focusRequester,
-                preloadItemId = (action as? DetailFormatting.PrimaryAction.Playable)?.targetId,
+                preloadItemId = (action as? DetailFormatting.PrimaryAction.Playable)?.targetId?.takeIf { onChooseSource == null },
             )
         }
         MenuDoorPill(
@@ -1853,13 +1895,18 @@ private fun MovieDetailScreen(
     contentEndInset: Dp,
     contentWidth: Dp,
     panelOpen: Boolean,
+    sources: PhysicalSources,
 ) {
     val focusGate = LocalFocusGate.current
     // docs/19 §1.5 FIX D: whole-cards-only windowing is only active while the panel is open.
     val cardWindowActive = contentEndInset > 0.dp
     val strings = rememberUiStrings()
     // Keyed on the whole live [card], so a refreshed Card recomputes instead of staying stale.
-    val primaryAction = remember(strings, card) { DetailFormatting.resolvePrimaryAction(strings, card, null) }
+    val primaryAction = remember(strings, card, sources.blockedLabel) {
+        if (sources.blockedLabel != null) DetailFormatting.PrimaryAction.Unavailable(strings.get(sources.blockedLabel))
+        else if (card.itemType == "TvChannel") DetailFormatting.PrimaryAction.Playable("播放直播", card.id, false)
+        else DetailFormatting.resolvePrimaryAction(strings, card, null)
+    }
     val hasPrimaryButton = DetailFormatting.primaryTakesFocus(primaryAction)
     val castMembers = remember(detail) { DetailFormatting.castMembers(detail?.people.orEmpty()) }
     // docs/10 `detail.content`: the frame the live record's regions first paint.
@@ -2059,11 +2106,12 @@ private fun MovieDetailScreen(
                                     focusRequester = if (seedTarget == DetailFormatting.FocusSeedTarget.PRIMARY) initialFocusRequester else null,
                                     doorFocusRequester = if (seedTarget == DetailFormatting.FocusSeedTarget.SECONDARY) doorFocusRequester else null,
                                     memory = memory,
-                                    onOpenMenu = { memory.captureInvoker(); viewModel.openMenu() },
+                                    onOpenMenu = { memory.captureInvoker(); viewModel.openMenu(allowPlayback = sources.blockedLabel == null) },
                                     showTrailer = showTrailer,
                                     onTrailer = viewModel::playPillTrailer,
                                     onPlayStarted = viewModel::cancelTrailerLookup,
                                 )
+                                SourceRow(sources, memory)
                                 OverviewBlock(
                                     text = DetailFormatting.overview(card, detail),
                                     color = JellybeamTheme.Panna2,
@@ -2252,6 +2300,7 @@ private fun MovieActionRow(
     onTrailer: () -> Unit,
     onPlayStarted: () -> Unit,
 ) {
+    val context = LocalContext.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2269,13 +2318,16 @@ private fun MovieActionRow(
                     if (action is DetailFormatting.PrimaryAction.Playable) {
                         onPlayStarted()
                         PerfLog.markStartup("playback.click")
-                        PlaybackActivity.launch(action.targetId)
+                        if (card.itemType == "TvChannel") {
+                            context.startActivity(android.content.Intent(context, tv.jellybeam.player.LiveChannelActivity::class.java)
+                                .putExtra("channel", card.id).putExtra("name", card.name))
+                        } else PlaybackActivity.launch(action.targetId)
                     }
                 },
                 memory = memory,
                 key = "action:primary",
                 focusRequester = focusRequester,
-                preloadItemId = (action as? DetailFormatting.PrimaryAction.Playable)?.targetId,
+                preloadItemId = (action as? DetailFormatting.PrimaryAction.Playable)?.targetId?.takeUnless { card.itemType == "TvChannel" },
             )
         }
         MenuDoorPill(
@@ -2701,7 +2753,7 @@ private fun ResumeProgressRow(fraction: Float, remainingLabel: String?) {
 }
 
 @Composable
-private fun PrimaryPillButton(
+internal fun PrimaryPillButton(
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,

@@ -7,8 +7,15 @@ include(":visualizer-lab")
 
 pluginManagement {
     repositories {
-        gradlePluginPortal()
-        google()
+        google {
+            content {
+                includeGroupByRegex("com[.]android.*")
+                includeGroupByRegex("androidx[.].*")
+                includeGroupByRegex("com[.]google[.]android.*")
+                includeGroupByRegex("com[.]google[.]testing.*")
+            }
+        }
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         mavenCentral()
     }
 }
@@ -20,7 +27,15 @@ dependencyResolutionManagement {
             forRepository { maven { url = uri("third_party/maven") } }
             filter { includeVersion("androidx.media3", "media3-exoplayer", "1.11.1-jb1") }
         }
-        google()
+        google {
+            content {
+                includeGroupByRegex("com[.]android.*")
+                includeGroupByRegex("androidx[.].*")
+                includeGroupByRegex("com[.]google[.]android.*")
+                includeGroupByRegex("com[.]google[.]testing.*")
+            }
+        }
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         mavenCentral()
     }
 }

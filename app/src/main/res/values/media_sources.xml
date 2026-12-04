@@ -1,0 +1,8 @@
+<resources>
+    <string name="media_source_label">Playback source</string>
+    <string name="media_source_single">Playback source · %1$s</string>
+    <string name="media_source_selected">✓ %1$s</string>
+    <string name="media_source_unavailable">Source unavailable</string>
+    <string name="media_source_unavailable_label">%1$s · unavailable</string>
+    <string name="media_source_checking">Checking sources…</string>
+</resources>

@@ -305,9 +305,38 @@ class LibraryViewModel(
     )
 
     private suspend fun readGrid(sort: GridSort, filters: GridFilters, requested: Int): GridRead {
+        readGroupedGrid(sort, filters)?.let { return it }
         val items = gateway.libraryGrid(view.id, sort, filters, 0u, requested.toUInt())
         val (counts, groups) = readSummary(sort, filters)
         return GridRead(requested, items, counts, groups)
+    }
+
+    /** Group across raw page boundaries; the index rail counts the same surviving cards as the grid. */
+    private suspend fun readGroupedGrid(sort: GridSort, filters: GridFilters): GridRead? {
+        if (view.kind != ViewKind.LIBRARY || view.isQuickList || view.collectionType !in setOf("movies", "tvshows", "mixed")) return null
+        val catalog = runCatchingCancellable { gateway.mediaSourceCatalog(view.id) }.getOrNull() ?: return null
+        if (!catalog.hasDuplicates()) return null
+        val raw = gateway.libraryGrid(view.id, sort, filters, 0u, UInt.MAX_VALUE) ?: return null
+        val (counts, groups) = readSummary(sort, filters)
+        val keep = BooleanArray(raw.size)
+        val keys = HashSet<String>()
+        val items = raw.filterIndexed { index, card ->
+            keys.add(catalog.groupKey(card.id)).also { keep[index] = it }
+        }
+        var start = 0
+        val logicalGroups = groups?.mapNotNull { group ->
+            val end = (start.toLong() + group.count.toLong()).coerceAtMost(raw.size.toLong()).toInt()
+            val size = (start until end).count { keep[it] }
+            start = end
+            if (size == 0) null else group.copy(count = size.toULong())
+        }
+        val total = if (counts?.total == raw.size.toULong() || filters == defaultGridFilters()) {
+            items.size.toULong()
+        } else {
+            gateway.libraryGrid(view.id, sort, defaultGridFilters(), 0u, UInt.MAX_VALUE)
+                ?.mapTo(HashSet()) { catalog.groupKey(it.id) }?.size?.toULong() ?: counts?.total
+        }
+        return GridRead(Int.MAX_VALUE, items, total?.let { GridCounts(items.size.toULong(), it) }, logicalGroups)
     }
 
     /** docs/16 §4.1: only a [supportsSortFilter] library draws the summary and rail, so no other reads them. */
@@ -343,18 +372,35 @@ class LibraryViewModel(
      * Not fixed here: items/counts/groups/genres remain separate, non-transactional reads that can
      * straddle an intervening commit -- self-heals on the next change event/refresh.
      */
+    private suspend fun livePage(offset: UInt): List<Card> {
+        val limit = GridPaging.PAGE_SIZE.toUInt()
+        if (view.collectionType == tv.jellybeam.nav.COUNTRY_GRID) {
+            return buildList {
+                var start = 0u
+                do {
+                    val page = gateway.liveChildren(view.id, start, limit, LiveSort.NAME_ASC)
+                    addAll(page.filter { it.itemType == "BoxSet" && it.name.endsWith(tv.jellybeam.nav.COUNTRY_SUFFIX) }
+                        .map { it.copy(itemType = tv.jellybeam.nav.COUNTRY_CARD, name = it.name.removeSuffix(tv.jellybeam.nav.COUNTRY_SUFFIX)) })
+                    start += page.size.toUInt()
+                } while (page.size.toUInt() == limit)
+            }
+        }
+        val sort = if (view.collectionType == tv.jellybeam.nav.CHANNEL_GRID) LiveSort.NAME_ASC else liveSortFor(view.kind)
+        return gateway.liveChildren(view.id, offset, limit, sort)
+    }
+
     private suspend fun refresh() {
         if (view.kind.isLive) {
             pagingMutex.withLock {
                 // Live listing has no mirror behind it: always re-pulled from the top.
                 val page = runCatchingCancellable {
-                    gateway.liveChildren(view.id, 0u, GridPaging.PAGE_SIZE.toUInt(), liveSortFor(view.kind))
+                    livePage(0u)
                 }.getOrElse {
                     // Fail soft: keep whatever was already on screen rather than blanking the grid.
                     _state.update { it.copy(isLoading = false, isLoadingMore = false) }
                     return@withLock
                 }
-                _state.update { it.copy(isLoading = false, items = page, hasMore = page.size == GridPaging.PAGE_SIZE, isLoadingMore = false) }
+                _state.update { it.copy(isLoading = false, items = page, hasMore = view.collectionType != tv.jellybeam.nav.COUNTRY_GRID && page.size == GridPaging.PAGE_SIZE, isLoadingMore = false) }
             }
             return
         }
@@ -364,12 +410,14 @@ class LibraryViewModel(
         var mySeq = 0
         var current = _state.value
         var stale = false
+        var grouped: GridRead? = null
         pagingMutex.withLock {
             myGeneration = generation
             mySeq = ++readSeq
             current = _state.value
             val requested = GridPaging.refreshSize(current.items.size, GRID_COLUMNS)
-            val items = gateway.libraryGrid(view.id, current.sort, current.filters, 0u, requested.toUInt())
+            grouped = readGroupedGrid(current.sort, current.filters)
+            val items = grouped?.items ?: gateway.libraryGrid(view.id, current.sort, current.filters, 0u, requested.toUInt())
             if (myGeneration != generation || mySeq != readSeq) {
                 stale = true
                 _state.update { it.copy(isLoading = false, isLoadingMore = false) }
@@ -378,14 +426,14 @@ class LibraryViewModel(
             _state.update {
                 it.copy(
                     items = items ?: it.items,
-                    hasMore = items?.let { page -> page.size == requested } ?: it.hasMore,
+                    hasMore = items?.let { page -> grouped == null && page.size == requested } ?: it.hasMore,
                     isLoading = false,
                     isLoadingMore = false,
                 )
             }
         }
         if (stale) return
-        val (counts, groups) = readSummary(current.sort, current.filters)
+        val (counts, groups) = grouped?.let { it.counts to it.groups } ?: readSummary(current.sort, current.filters)
         // A newer intent's requery(), or a newer read's items, own the summary now.
         if (myGeneration != generation || mySeq != readSeq) return
         _state.update {
@@ -528,7 +576,7 @@ class LibraryViewModel(
                     // so a later scroll retries instead of being permanently stranded.
                     val page = runCatchingCancellable {
                         if (view.kind.isLive) {
-                            gateway.liveChildren(view.id, offset.toUInt(), GridPaging.PAGE_SIZE.toUInt(), liveSortFor(view.kind))
+                            livePage(offset.toUInt())
                         } else {
                             gateway.libraryGrid(view.id, state.sort, state.filters, offset.toUInt(), GridPaging.PAGE_SIZE.toUInt())
                         }

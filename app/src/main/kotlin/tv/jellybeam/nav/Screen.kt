@@ -14,6 +14,19 @@ import uniffi.jellybeam_core.ViewSnapshot
  */
 internal const val CHANNEL_FOLDER_ITEM_TYPE = "ChannelFolderItem"
 
+internal const val COUNTRY_SUFFIX = " · 直播频道"
+internal const val COUNTRY_GRID = "live-country-grid"
+internal const val CHANNEL_GRID = "live-channel-grid"
+internal const val COUNTRY_CARD = "LiveCountryFolder"
+
+internal fun countryViews(views: List<ViewSnapshot>): List<ViewSnapshot> {
+    val collections = views.firstOrNull { it.collectionType == "boxsets" } ?: return views
+    if (views.none { it.collectionType == "livetv" }) return views
+    return views.filterNot { it.id == collections.id }.map {
+        if (it.collectionType == "livetv") it.copy(id = collections.id, kind = ViewKind.CHANNEL, collectionType = COUNTRY_GRID) else it
+    }
+}
+
 /**
  * The app's navigable destinations: one sealed hierarchy over the exact FFI type a screen
  * needs to render itself, so it never re-fetches what its caller already had. Seerr Discover
@@ -103,6 +116,7 @@ fun Screen.diagName(): String = when (this) {
  * excluded from the offline mirror.
  */
 fun screenForLibraryCard(card: Card): Screen = when (card.itemType) {
+    COUNTRY_CARD -> Screen.Library(ViewSnapshot(card.id, card.name, ViewKind.CHANNEL_FOLDER, CHANNEL_GRID))
     CHANNEL_FOLDER_ITEM_TYPE -> Screen.Library(ViewSnapshot(id = card.id, name = card.name, kind = ViewKind.CHANNEL_FOLDER))
     // docs/29 §9: music items open the music pages; a song opens its album, or plays where it has none,
     // and a playlist opens the music page only when the server calls it Audio.
