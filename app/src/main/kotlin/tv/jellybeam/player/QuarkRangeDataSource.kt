@@ -33,6 +33,8 @@ internal class QuarkRangeDataSource(
     private val registry: QuarkPrefetchRegistry,
 ) : DataSource by upstream {
     private var cdn: Uri? = null
+    private var mobileOrigin: DataSpec? = null
+    private var renewAt = Long.MAX_VALUE
     private var mobile = false
     private val blockSize get() = if (mobile) 4L * 1024 * 1024 else chunkSize
     private val aheadCount get() = if (mobile) 0 else prefetchCount
@@ -66,6 +68,9 @@ internal class QuarkRangeDataSource(
 
         upstream.close()
         cdn = resolved
+        mobileOrigin = dataSpec.takeIf { mobile && it.uri != resolved }
+        renewAt = mobileRenewAt(resolved)
+        if (mobile) Log.i(logTag, "Opened mobile stream; renewable=${mobileOrigin != null}")
         position = dataSpec.position
         end = Math.addExact(position, length)
         remaining = 0
@@ -87,8 +92,8 @@ internal class QuarkRangeDataSource(
         }
     }
 
-    private fun openRange(source: DataSource, target: Uri, start: Long, size: Long, total: Long) {
-        val spec = DataSpec.Builder().setUri(target).setPosition(start).setLength(size).build()
+    private fun openRange(source: DataSource, target: Uri, start: Long, size: Long, total: Long, origin: DataSpec? = null) {
+        val spec = origin?.buildUpon()?.setPosition(start)?.setLength(size)?.build() ?: DataSpec.Builder().setUri(target).setPosition(start).setLength(size).build()
         source.open(spec)
         val actual = source.responseHeaders.entries.firstOrNull {
             it.key.equals("Content-Range", ignoreCase = true)
@@ -195,10 +200,11 @@ internal class QuarkRangeDataSource(
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        val target = cdn ?: return upstream.read(buffer, offset, length)
+        if (cdn == null) return upstream.read(buffer, offset, length)
         if (length == 0) return 0
         if (position == end) return C.RESULT_END_OF_INPUT
         var mobileRetries = 0
+        var rejected = false
         while (true) {
             val generation = synchronized(this) {
                 if (retired || Thread.currentThread().isInterrupted) throw InterruptedIOException("Quark read cancelled")
@@ -210,11 +216,20 @@ internal class QuarkRangeDataSource(
                 readEpoch = generation
             }
             try {
-                val result = readRange(target, generation, buffer, offset, length)
+                val result = readRange(checkNotNull(cdn), generation, buffer, offset, length, rejected)
                 if (result > 0) return result
             } catch (e: IOException) {
                 if (synchronized(this) { retired } || Thread.currentThread().isInterrupted) throw e
                 if (synchronized(this) { generation == epoch }) {
+                    val forbidden = generateSequence<Throwable>(e) { it.cause }
+                        .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
+                        .any { it.responseCode == 403 }
+                    if (forbidden && mobileOrigin != null && !rejected) {
+                        rejected = true
+                        clearCurrent()
+                        remaining = 0
+                        continue
+                    }
                     if (!mobile || mobileRetries >= 2 || (e !is EOFException && e !is java.net.ProtocolException && e.cause !is java.net.ProtocolException)) throw e
                     mobileRetries++
                     Log.w(logTag, "Reopening incomplete range at byte $position")
@@ -226,7 +241,7 @@ internal class QuarkRangeDataSource(
         }
     }
 
-    private fun readRange(target: Uri, generation: Long, buffer: ByteArray, offset: Int, length: Int): Int {
+    private fun readRange(target: Uri, generation: Long, buffer: ByteArray, offset: Int, length: Int, rejected: Boolean): Int {
         val boundary = remaining == 0L
         val before = if (boundary) SystemClock.elapsedRealtimeNanos() else 0L
         if (boundary) {
@@ -236,7 +251,16 @@ internal class QuarkRangeDataSource(
                 current = ahead.remove(position)
                 if (current == null) foreground = RangeCall()
             }
-            foreground?.let { openRange(it.source, target, position, remaining, end) }
+            foreground?.let {
+                val origin = mobileOrigin?.takeIf { rejected || System.currentTimeMillis() >= renewAt }
+                openRange(it.source, target, position, remaining, end, origin)
+                if (origin != null) {
+                    val fresh = checkNotNull(it.source.uri)
+                    cdn = fresh
+                    renewAt = maxOf(mobileRenewAt(fresh), System.currentTimeMillis() + 10_000)
+                    Log.i(logTag, "Renewed mobile URL at byte $position (reason=${if (rejected) "403" else "expiry"}, changed=${fresh != target})")
+                }
+            }
         }
         val slot = current
         val max = minOf(length.toLong(), remaining).toInt()
@@ -264,11 +288,24 @@ internal class QuarkRangeDataSource(
         invalidate(retire = true)
         clearCurrent()
         cdn = null
+        mobileOrigin = null
         payload(0, flush = true)
         upstream.close()
     }
 
     companion object {
+        private fun mobileRenewAt(uri: Uri): Long {
+            if (uri.host?.endsWith(".cmecloud.cn", true) != true) return Long.MAX_VALUE
+            val issued = uri.getQueryParameter("X-Amz-Date") ?: return Long.MAX_VALUE
+            val seconds = uri.getQueryParameter("X-Amz-Expires")?.toLongOrNull()?.takeIf { it in 1..604800 } ?: return Long.MAX_VALUE
+            val format = java.text.SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+                isLenient = false
+            }
+            val start = format.parse(issued, java.text.ParsePosition(0))?.time ?: return Long.MAX_VALUE
+            return start + seconds * 1000 - minOf(60_000L, seconds * 200)
+        }
+
         private const val TAG = "QuarkRange"
         // A full window can park its producer; another active reader must still be able to start its own bounded set.
         private val pool = Executors.newCachedThreadPool { task -> Thread(task, "Quark-prefetch").apply { isDaemon = true } }

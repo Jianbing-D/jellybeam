@@ -727,6 +727,23 @@ class PlaybackViewModel internal constructor(
      * [reconnectPositionTicks] it's replaced, never cleared to `null`
      * mid-session.
      */
+    private var runtimeSession: String? = null
+    private var runtimeReport: kotlinx.coroutines.Deferred<Boolean>? = null
+
+    private fun reportMeasuredRuntime(final: Boolean = false): kotlinx.coroutines.Deferred<Boolean>? {
+        val plan = currentPlan ?: return null
+        if (runtimeSession != plan.playSessionId) {
+            runtimeReport = null
+            runtimeSession = plan.playSessionId
+        }
+        val first = runtimeReport
+        if (first != null && !final) return first
+        val request = MeasuredRuntime.request(plan, playerHolder.durationTicks()) ?: return first
+        return reportScope.async {
+            if (first?.await() == true) true else MeasuredRuntime.send(request)
+        }.also { runtimeReport = it }
+    }
+
     private var currentPlan: PlaybackPlan? = null
 
     /** docs/18 §5.4: the play session that spent its one cold retry after a seek-index miss. */
@@ -1918,6 +1935,7 @@ class PlaybackViewModel internal constructor(
                     continue
                 }
 
+                if (playerHolder.playbackState == Player.STATE_READY) reportMeasuredRuntime()
                 val ticks = playerHolder.currentPositionTicks()
                 _positionTicks.value = ticks
                 _bufferedPositionTicks.value = playerHolder.bufferedPositionTicks()
@@ -3099,6 +3117,7 @@ class PlaybackViewModel internal constructor(
         reportScope.launch {
             try {
                 withContext(NonCancellable) {
+                    runCatching { snapshot.runtime?.await() }
                     runCatchingCancellable { gateway.stopPlayback(snapshot.playSessionId, snapshot.ticks) }
                 }
             } finally {
@@ -3124,7 +3143,7 @@ class PlaybackViewModel internal constructor(
      * which can run after a newer session started ([currentPlan]/position reassigned), so reading
      * either lazily inside the dispatched lambda would race that.
      */
-    private data class StopSnapshot(val playSessionId: String, val ticks: Long)
+    private data class StopSnapshot(val playSessionId: String, val ticks: Long, val runtime: kotlinx.coroutines.Deferred<Boolean>?)
 
     /**
      * Shared job-cancellation/menu-closing half of exit cleanup, run by [endSessionOnce] right after
@@ -3175,7 +3194,7 @@ class PlaybackViewModel internal constructor(
         // docs/12 §9: exiting an active end-clamp hold reports where the viewer reached, never the clamp point.
         // docs/18 §7: whichever position wins, it never lands in the server's stubs.
         val reachedTicks = if (endClampHold) endHoldReportTicks ?: currentTicks else currentTicks
-        playSessionId?.let { StopSnapshot(it, endStopTicks(playbackEnd, reachedTicks, currentPlan?.runtimeTicks)) }
+        playSessionId?.let { StopSnapshot(it, endStopTicks(playbackEnd, reachedTicks, currentPlan?.runtimeTicks), reportMeasuredRuntime(final = true)) }
     }
 
     /** Error path: discards the session without a final report; a session prepare never opened has nothing to abandon. */
