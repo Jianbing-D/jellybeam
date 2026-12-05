@@ -419,6 +419,7 @@ class PlayerHolder(
     /** docs/18 §7: the current transcode load's gate (null on Direct Play); each load's data sources hold their own,
      * so a late segment of an earlier load or plan never counts toward this one. Main-thread writes only, in [load]. */
     private var itemGate: OutOfMediaGate? = null
+    private val quarkPrefetch = QuarkPrefetchRegistry()
 
     /** Serializes [seekBy]'s `player.seekTo` calls; main-thread only like every field here that
      * Media3's callbacks touch without synchronization. */
@@ -630,6 +631,9 @@ class PlayerHolder(
                     QuarkRangeDataSource(
                         CancelingDataSourceFactory(httpDataSourceFactory, pendingCall, itemGate).createDataSource(),
                         QuarkRangeDataSource.size(appContext) * 1024L * 1024L,
+                        QuarkRangeDataSource.prefetchCount(appContext),
+                        httpClient,
+                        quarkPrefetch,
                     )
                 }
                 // Media3's DefaultLoadErrorHandlingPolicy gives up after ~3 fast retries, not enough to
@@ -820,6 +824,7 @@ class PlayerHolder(
         val generation = loadGeneration
         // docs/18 §7: opened before setMediaItem, whose callbacks belong to this load; the gate posts its reads tagged.
         onEndInput?.invoke(EndEvent.LoadOpened(generation))
+        quarkPrefetch.invalidate(retire = true)
         itemGate = if (transcode) OutOfMediaGate(generation) { e -> seekTimeoutHandler.post { onEndInput?.invoke(e) } } else null
         tracksMarked = false
         readyMarked = false
@@ -1293,6 +1298,7 @@ class PlayerHolder(
     private fun issue(target: Long, held: Boolean = false) {
         val from = player.currentPosition
         val edge = player.bufferedPosition
+        quarkPrefetch.invalidate()
         player.seekTo(target)
         scheduleSeekTimeout()
         Log.i(SEEK_LOG_TAG, "issue target=$target from=$from edge=$edge ahead=${edge - from} held=$held")
@@ -1357,6 +1363,7 @@ class PlayerHolder(
         resetSeeks("stop")
         // docs/18 §5.2: clearMediaItems' transition must not reserve a resume this stop abandons.
         resumeSeekGate.reset()
+        quarkPrefetch.invalidate(retire = true)
         player.stop()
         player.clearMediaItems()
     }
@@ -1367,6 +1374,7 @@ class PlayerHolder(
         resetSeeks("retry")
         // Direct, not routed through [seekBy]: this is itself the recovery path, not a dpad skip.
         val positionMs = PlaybackTicks.ticksToMs(positionTicks).coerceAtLeast(0L)
+        quarkPrefetch.invalidate()
         player.seekTo(positionMs)
         player.playWhenReady = playing
         player.prepare()

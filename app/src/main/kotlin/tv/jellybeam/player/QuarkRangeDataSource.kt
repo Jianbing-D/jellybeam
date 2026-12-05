@@ -2,25 +2,55 @@ package tv.jellybeam.player
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import okhttp3.Call
 import java.io.EOFException
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.Executors
+
+internal class QuarkPrefetchRegistry {
+    private val readers = CopyOnWriteArraySet<QuarkRangeDataSource>()
+    fun attach(reader: QuarkRangeDataSource) { readers.add(reader) }
+    fun detach(reader: QuarkRangeDataSource) { readers.remove(reader) }
+    fun invalidate(retire: Boolean = false) { readers.forEach { it.invalidate(retire) } }
+}
 
 /** Split only confirmed Quark original downloads, after the server's ordinary redirects. */
 internal class QuarkRangeDataSource(
     private val upstream: DataSource,
     private val chunkSize: Long,
+    private val prefetchCount: Int,
+    private val calls: Call.Factory,
+    private val registry: QuarkPrefetchRegistry,
 ) : DataSource by upstream {
     private var cdn: Uri? = null
     private var position = 0L
     private var end = 0L
     private var remaining = 0L
-    private var total = 0L
+    private var first = true
+    private var current: Fetch? = null
+    private var foreground: RangeCall? = null
+    private var epoch = 0L
+    private var retired = false
+    private val ahead = LinkedHashMap<Long, Fetch>()
+    private val listeners = mutableListOf<TransferListener>()
+    private var unreportedBytes = 0
+    private var lastReport = 0L
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        listeners.add(transferListener)
+        upstream.addTransferListener(transferListener)
+    }
 
     override fun open(dataSpec: DataSpec): Long {
-        cdn = null
         val length = upstream.open(dataSpec)
         val resolved = upstream.uri ?: return length
         if (chunkSize <= 0 || resolved.scheme != "https" ||
@@ -32,48 +62,204 @@ internal class QuarkRangeDataSource(
         cdn = resolved
         position = dataSpec.position
         end = Math.addExact(position, length)
-        total = end
         remaining = 0
+        first = true
+        synchronized(this) { retired = false }
+        registry.attach(this)
         return length
     }
 
-    private fun openChunk(target: Uri) {
-        val size = minOf(chunkSize, end - position)
-        val spec = DataSpec.Builder().setUri(target).setPosition(position).setLength(size).build()
-        upstream.open(spec)
-        val actual = upstream.responseHeaders.entries.firstOrNull {
+    @Synchronized
+    private fun payload(count: Int, flush: Boolean = false) {
+        unreportedBytes += count
+        if (!flush && unreportedBytes < 64 * 1024) return
+        val now = SystemClock.elapsedRealtime()
+        if (unreportedBytes > 0 && (flush || now - lastReport >= 500)) {
+            Log.d(TAG, "payload bytes=$unreportedBytes")
+            unreportedBytes = 0
+            lastReport = now
+        }
+    }
+
+    private fun openRange(source: DataSource, target: Uri, start: Long, size: Long, total: Long) {
+        val spec = DataSpec.Builder().setUri(target).setPosition(start).setLength(size).build()
+        source.open(spec)
+        val actual = source.responseHeaders.entries.firstOrNull {
             it.key.equals("Content-Range", ignoreCase = true)
         }?.value?.firstOrNull()
-        if (actual != "bytes $position-${position + size - 1}/$total") {
-            upstream.close()
+        val host = source.uri?.host
+        if (actual != "bytes $start-${start + size - 1}/$total" ||
+            host?.endsWith(".drive.quark.cn", ignoreCase = true) != true) {
             throw IOException("Unexpected Quark byte range")
         }
-        android.util.Log.d("QuarkRange", "Validated original range start=$position length=$size")
-        remaining = size
+        Log.d(TAG, "range host=$host start=$start length=$size prefetch=$prefetchCount")
+    }
+
+    /** Owns a single HTTP exchange so a UI seek can interrupt the socket even during open(). */
+    private inner class RangeCall {
+        private var call: Call? = null
+        private var cancelled = false
+        val source: DataSource
+
+        init {
+            val pending = ThreadLocal<Call?>()
+            val factory = Call.Factory { request ->
+                calls.newCall(request).also { newCall ->
+                    synchronized(this) {
+                        call = newCall
+                        if (cancelled) newCall.cancel()
+                    }
+                }
+            }
+            source = CancelingDataSource(
+                OkHttpDataSource.Factory(TrackingCallFactory(factory, pending)).createDataSource(),
+                pending,
+            )
+            listeners.forEach(source::addTransferListener)
+        }
+
+        @Synchronized fun cancel() {
+            cancelled = true
+            call?.cancel()
+        }
+    }
+
+    private inner class Fetch(val start: Long, val size: Int, val target: Uri, val total: Long) : Runnable {
+        val buffer = QuarkPrefetchBuffer(size)
+        private val exchange = RangeCall()
+        @Volatile private var cancelled = false
+
+        fun cancel() {
+            cancelled = true
+            exchange.cancel()
+            buffer.fail(InterruptedIOException("Quark prefetch cancelled"))
+        }
+
+        override fun run() {
+            if (cancelled) return
+            val source = exchange.source
+            try {
+                openRange(source, target, start, size.toLong(), total)
+                buffer.fill { bytes, offset, length ->
+                    source.read(bytes, offset, length).also { if (it > 0) payload(it) }
+                }
+            } catch (e: Exception) {
+                buffer.fail(if (e is IOException) e else IOException("Quark prefetch failed", e))
+            } finally {
+                source.close()
+            }
+        }
+    }
+
+    // Only the loader closes DataSources. UI invalidation can promptly cancel their OkHttp calls.
+    @Synchronized
+    fun invalidate(retire: Boolean) {
+        epoch++
+        retired = retired || retire
+        for (fetch in ahead.values) fetch.cancel()
+        ahead.clear()
+        current?.cancel()
+        foreground?.cancel()
+    }
+
+    @Synchronized
+    private fun fillAhead(target: Uri, next: Long, generation: Long) {
+        if (epoch != generation || retired) return
+        var start = next
+        repeat(prefetchCount) {
+            if (start >= end) return
+            val size = minOf(chunkSize, end - start).toInt()
+            if (start !in ahead) {
+                val fetch = Fetch(start, size, target, end)
+                ahead[start] = fetch
+                pool.execute(fetch)
+            }
+            start += size
+        }
+    }
+
+    // Only the loader mutates these handles. The UI only reads them under the same monitor to cancel.
+    private var readEpoch = -1L
+    private fun clearCurrent() {
+        val old = synchronized(this) {
+            current = null
+            foreground.also { foreground = null }
+        }
+        old?.source?.close()
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         val target = cdn ?: return upstream.read(buffer, offset, length)
         if (length == 0) return 0
         if (position == end) return C.RESULT_END_OF_INPUT
-        if (remaining == 0L) openChunk(target)
-        val count = upstream.read(buffer, offset, minOf(length.toLong(), remaining).toInt())
-        if (count < 0) throw EOFException("Incomplete Quark byte range")
+        while (true) {
+            val generation = synchronized(this) {
+                if (retired || Thread.currentThread().isInterrupted) throw InterruptedIOException("Quark read cancelled")
+                epoch
+            }
+            if (generation != readEpoch) {
+                clearCurrent()
+                remaining = 0
+                readEpoch = generation
+            }
+            try {
+                val result = readRange(target, generation, buffer, offset, length)
+                if (result > 0) return result
+            } catch (e: IOException) {
+                if (synchronized(this) { generation == epoch || retired } || Thread.currentThread().isInterrupted) throw e
+                // A seek inside Media3's existing buffer may reuse this loader. Reopen at the next unconsumed byte.
+            }
+        }
+    }
+
+    private fun readRange(target: Uri, generation: Long, buffer: ByteArray, offset: Int, length: Int): Int {
+        val boundary = remaining == 0L
+        val before = if (boundary) SystemClock.elapsedRealtimeNanos() else 0L
+        if (boundary) {
+            synchronized(this) {
+                if (generation != epoch || retired) return 0
+                remaining = minOf(chunkSize, end - position)
+                current = ahead.remove(position)
+                if (current == null) foreground = RangeCall()
+            }
+            foreground?.let { openRange(it.source, target, position, remaining, end) }
+        }
+        val slot = current
+        val max = minOf(length.toLong(), remaining).toInt()
+        val count = if (slot == null) {
+            checkNotNull(foreground).source.read(buffer, offset, max).also { if (it > 0) payload(it) }
+        } else {
+            slot.buffer.readAt((position - slot.start).toInt(), buffer, offset, max)
+        }
+        if (count <= 0) throw EOFException("Incomplete Quark byte range")
+        if (boundary) {
+            val elapsed = (SystemClock.elapsedRealtimeNanos() - before) / 1_000_000.0
+            Log.d(TAG, "boundary start=$position waitMs=$elapsed first=$first")
+            first = false
+            if (prefetchCount > 0) fillAhead(target, position + remaining, generation)
+        }
         position += count
         remaining -= count
-        if (remaining == 0L) upstream.close()
+        if (remaining == 0L) clearCurrent()
         return count
     }
 
     override fun getUri(): Uri? = cdn ?: upstream.uri
     override fun close() {
+        registry.detach(this)
+        invalidate(retire = true)
+        clearCurrent()
         cdn = null
+        payload(0, flush = true)
         upstream.close()
     }
 
     companion object {
+        private const val TAG = "QuarkRange"
+        private val pool = Executors.newFixedThreadPool(4) { task -> Thread(task, "Quark-prefetch").apply { isDaemon = true } }
         val sizes = listOf(0, 1, 2, 4, 8)
         fun prefs(context: Context) = context.getSharedPreferences("quark_playback", Context.MODE_PRIVATE)
         fun size(context: Context) = prefs(context).getInt("chunk_mib", 2).takeIf { it in sizes } ?: 2
+        fun prefetchCount(context: Context) = prefs(context).getInt("prefetch_count", 0).takeIf { it in 0..4 } ?: 0
     }
 }

@@ -2,4 +2,7 @@
     <string name="quark_chunk_label">Taille de lecture du CDN Quark</string>
     <string name="quark_chunk_description">Taille de chaque requête vidéo originale. Appliquée à l’ouverture du flux.</string>
     <string name="quark_chunk_off">Désactivé</string>
+    <string name="quark_prefetch_label">Préchargement du CDN Quark</string>
+    <string name="quark_prefetch_description">Nombre de blocs à charger en avance quand une taille de lecture est sélectionnée. Appliqué à la prochaine lecture.</string>
+    <string name="quark_prefetch_off">0 (désactivé)</string>
 </resources>

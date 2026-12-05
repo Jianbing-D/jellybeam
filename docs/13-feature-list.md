@@ -997,7 +997,7 @@ public display.)*
 Transcoding-by-default, silent/unattended app installation,
 About-window physics.
 
-Playback settings include a Quark CDN read size (Off, 1, 2, 4 or 8 MiB), default 2 MiB.
+Playback settings include a Quark CDN read size (Off, 1, 2, 4 or 8 MiB), default 2 MiB. With a read size selected, choose 0–4 chunks to prefetch. Zero (the default) reads sequentially. Both settings apply when opening a stream.
 
 Movie and episode detail pages show the file source below Play. Selecting another copy uses that Jellyfin item’s own playback address and saved position. Sources are scoped to the current library and episode.
 

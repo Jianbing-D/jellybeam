@@ -2,4 +2,7 @@
     <string name="quark_chunk_label">Quark CDN read size</string>
     <string name="quark_chunk_description">Size of each original-video request. Takes effect when opening a stream.</string>
     <string name="quark_chunk_off">Off</string>
+    <string name="quark_prefetch_label">Quark CDN prefetch</string>
+    <string name="quark_prefetch_description">Number of chunks to read ahead when a Quark CDN read size is selected. Applies on next playback.</string>
+    <string name="quark_prefetch_off">0 (Off)</string>
 </resources>

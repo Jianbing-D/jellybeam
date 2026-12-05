@@ -304,6 +304,19 @@ internal fun PlaybackSectionContent(state: SettingsUiState, viewModel: SettingsV
             },
             chipLabel = { if (it == 0) stringResource(R.string.quark_chunk_off) else "$it MiB" },
         )
+        var prefetchCount by remember { mutableStateOf(QuarkRangeDataSource.prefetchCount(context)) }
+        PresetChipRow(
+            label = stringResource(R.string.quark_prefetch_label),
+            description = stringResource(R.string.quark_prefetch_description),
+            key = "playback/quark_prefetch",
+            options = remember { (0..4).toList() },
+            selected = prefetchCount,
+            onSelect = {
+                QuarkRangeDataSource.prefs(context).edit().putInt("prefetch_count", it).apply()
+                prefetchCount = it
+            },
+            chipLabel = { if (it == 0) stringResource(R.string.quark_prefetch_off) else it.toString() },
+        )
         LanguageChipRow(
             label = stringResource(R.string.settings_audio_language),
             description = stringResource(R.string.settings_desc_playback_audio_language),
