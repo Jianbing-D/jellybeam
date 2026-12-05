@@ -242,6 +242,7 @@ interface CoreGateway {
      */
     suspend fun liveChannelUrl(id: String, failed: String?): String? = null
     suspend fun mediaSourceCatalog(itemOrLibraryId: String): MediaSourceCatalog? = null
+    suspend fun mediaSourceDetails(ids: List<String>): Map<String, SourceDetails> = emptyMap()
     suspend fun unavailableMediaSources(sources: List<MediaFileSource>): Set<String> = emptySet()
 
     suspend fun children(parentId: String, sort: SortOrder, offset: UInt, limit: UInt): List<Card>
@@ -1112,6 +1113,14 @@ internal class RealCoreGateway(
         val user = listAccounts().getOrNull(index.toInt()) ?: return null
         if (auth.epoch != accountEpochs.value.epoch) return null
         return mediaSources.catalog(auth, user.userId, itemOrLibraryId).takeIf { auth.epoch == accountEpochs.value.epoch }
+    }
+
+    override suspend fun mediaSourceDetails(ids: List<String>): Map<String, SourceDetails> {
+        val auth = ffi("ffi.sourceSession") { imageUrlPrefix() } ?: return emptyMap()
+        val index = activeAccountIndex() ?: return emptyMap()
+        val user = listAccounts().getOrNull(index.toInt()) ?: return emptyMap()
+        if (auth.epoch != accountEpochs.value.epoch) return emptyMap()
+        return mediaSources.details(auth, user.userId, ids).takeIf { auth.epoch == accountEpochs.value.epoch }.orEmpty()
     }
 
     override suspend fun unavailableMediaSources(sources: List<MediaFileSource>): Set<String> {

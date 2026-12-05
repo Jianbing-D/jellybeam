@@ -55,6 +55,50 @@ class QuarkPrefetchBufferTest {
         }
     }
 
+    @Test fun largeRangeStreamsThroughSmallWindowWithoutOverwritingUnreadBytes() {
+        val buffer = QuarkPrefetchBuffer(size = 17, capacity = 3)
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val fill = pool.submit {
+                var next = 0
+                buffer.fill { bytes, offset, length ->
+                    assertEquals(3, bytes.size)
+                    repeat(length) { bytes[offset + it] = (next++).toByte() }
+                    length
+                }
+            }
+            val result = ByteArray(17)
+            var offset = 0
+            while (offset < result.size) offset += buffer.readAt(offset, result, offset, minOf(2, result.size - offset))
+            fill.get(2, TimeUnit.SECONDS)
+            assertArrayEquals(ByteArray(17) { it.toByte() }, result)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test fun cancellationWakesProducerWhenWindowIsFull() {
+        val buffer = QuarkPrefetchBuffer(256 * 1024 * 1024)
+        val pool = Executors.newSingleThreadExecutor()
+        val full = CountDownLatch(1)
+        try {
+            val fill = pool.submit<Throwable> {
+                assertThrows(InterruptedIOException::class.java) {
+                    buffer.fill { bytes, offset, length ->
+                        assertEquals(2 * 1024 * 1024, bytes.size)
+                        if (offset + length == bytes.size) full.countDown()
+                        length
+                    }
+                }
+            }
+            check(full.await(2, TimeUnit.SECONDS))
+            buffer.fail(InterruptedIOException("cancelled"))
+            assertEquals("cancelled", fill.get(2, TimeUnit.SECONDS).message)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
     @Test fun truncatedBodyFailsWithoutExposingZeroFilledTail() {
         val buffer = QuarkPrefetchBuffer(4)
         val error = assertThrows(EOFException::class.java) {

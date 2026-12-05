@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import tv.jellybeam.AppGraph
+import tv.jellybeam.data.SourceDetails
 import tv.jellybeam.R
 import tv.jellybeam.data.runCatchingCancellable
 import tv.jellybeam.ui.focus.FocusMemory
@@ -70,34 +71,51 @@ internal fun rememberPhysicalSources(entry: Card, isTop: Boolean): PhysicalSourc
 
 @Composable
 internal fun SourceRow(sources: PhysicalSources, memory: FocusMemory) {
-    if (sources.choices.isEmpty()) return
-    if (sources.choices.size == 1) {
-        val only = sources.choices.single()
-        val label = if (only.unavailable) stringResource(R.string.media_source_unavailable_label, only.label) else only.label
-        BasicText(
-            stringResource(R.string.media_source_single, label),
-            style = DETAIL_META_LINE_STYLE,
-        )
-        return
-    }
+    val entry = sources.selectedCard
+    if (entry.itemType !in setOf("Movie", "Episode")) return
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        BasicText(stringResource(R.string.media_source_label), style = DETAIL_META_LINE_STYLE)
+        val only = sources.choices.singleOrNull()
+        if (only != null) {
+            val label = if (only.unavailable) stringResource(R.string.media_source_unavailable_label, only.label) else only.label
+            BasicText(stringResource(R.string.media_source_single, label), style = DETAIL_META_LINE_STYLE)
+        } else if (sources.choices.isNotEmpty()) {
+            BasicText(stringResource(R.string.media_source_label), style = DETAIL_META_LINE_STYLE)
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            for (choice in sources.choices) key(choice.card.id) {
-                val selected = choice.card.id == sources.selectedCard.id
+            if (sources.choices.size > 1) for (choice in sources.choices) key(choice.card.id) {
+                val selected = choice.card.id == entry.id
                 PrimaryPillButton(
                     label = when {
                         choice.unavailable -> stringResource(R.string.media_source_unavailable_label, choice.label)
                         selected -> stringResource(R.string.media_source_selected, choice.label)
                         else -> choice.label
                     },
-                    enabled = !choice.unavailable,
-                    onClick = { sources.select(choice.card) },
-                    memory = memory,
-                    key = "source:${choice.card.id}",
-                    primary = selected,
+                    enabled = !choice.unavailable, onClick = { sources.select(choice.card) },
+                    memory = memory, key = "source:${choice.card.id}", primary = selected,
                 )
             }
         }
+        key(entry.id) { SelectedSourceDetails(entry.id) }
+    }
+}
+
+@Composable
+private fun SelectedSourceDetails(id: String) {
+    var data by remember { mutableStateOf<SourceDetails?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    LaunchedEffect(id) {
+        data = runCatchingCancellable { AppGraph.gateway.mediaSourceDetails(listOf(id))[id] }.getOrNull()
+        loading = false
+    }
+    val details = data
+    if (!details?.streams.isNullOrEmpty()) BasicText(details!!.streams.joinToString(" · "), style = DETAIL_META_LINE_STYLE)
+    if (!details?.filenameTags.isNullOrEmpty()) BasicText(
+        stringResource(R.string.media_source_filename_tags, details!!.filenameTags.joinToString(" · ")),
+        style = DETAIL_META_LINE_STYLE,
+    )
+    details?.filename?.let { BasicText(it, style = DETAIL_META_LINE_STYLE) }
+    if (loading || (details?.streams.isNullOrEmpty() && details?.filenameTags.isNullOrEmpty() && details?.filename == null)) {
+        BasicText(stringResource(if (loading) R.string.media_source_details_loading else R.string.media_source_details_unknown),
+            style = DETAIL_META_LINE_STYLE)
     }
 }

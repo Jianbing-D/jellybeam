@@ -1,0 +1,6 @@
+<resources>
+    <string name="media_source_details">片源详情</string>
+    <string name="media_source_filename_tags">文件名标注 · %1$s</string>
+    <string name="media_source_details_loading">正在读取片源信息…</string>
+    <string name="media_source_details_unknown">暂无画质或编码信息</string>
+</resources>

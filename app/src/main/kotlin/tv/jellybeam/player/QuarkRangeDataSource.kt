@@ -256,8 +256,9 @@ internal class QuarkRangeDataSource(
 
     companion object {
         private const val TAG = "QuarkRange"
-        private val pool = Executors.newFixedThreadPool(4) { task -> Thread(task, "Quark-prefetch").apply { isDaemon = true } }
-        val sizes = listOf(0, 1, 2, 4, 8)
+        // A full window can park its producer; another active reader must still be able to start its own bounded set.
+        private val pool = Executors.newCachedThreadPool { task -> Thread(task, "Quark-prefetch").apply { isDaemon = true } }
+        val sizes = listOf(0, 2, 4, 8, 16, 32, 50, 64, 100, 128, 200, 256)
         fun prefs(context: Context) = context.getSharedPreferences("quark_playback", Context.MODE_PRIVATE)
         fun size(context: Context) = prefs(context).getInt("chunk_mib", 2).takeIf { it in sizes } ?: 2
         fun prefetchCount(context: Context) = prefs(context).getInt("prefetch_count", 0).takeIf { it in 0..4 } ?: 0

@@ -5,4 +5,8 @@
     <string name="media_source_unavailable">Source indisponible</string>
     <string name="media_source_unavailable_label">%1$s · indisponible</string>
     <string name="media_source_checking">Vérification des sources…</string>
+    <string name="media_source_details">Détails des sources</string>
+    <string name="media_source_filename_tags">Indications du nom de fichier · %1$s</string>
+    <string name="media_source_details_loading">Chargement des informations…</string>
+    <string name="media_source_details_unknown">Informations techniques indisponibles</string>
 </resources>

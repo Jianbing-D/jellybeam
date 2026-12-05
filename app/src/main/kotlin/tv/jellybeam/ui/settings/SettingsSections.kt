@@ -292,7 +292,7 @@ internal fun PlaybackSectionContent(state: SettingsUiState, viewModel: SettingsV
             chipKey = ::playbackQualityChipKey,
         )
         var chunkMiB by remember { mutableStateOf(QuarkRangeDataSource.size(context)) }
-        PresetChipRow(
+        DiscreteSizeSlider(
             label = stringResource(R.string.quark_chunk_label),
             description = stringResource(R.string.quark_chunk_description),
             key = "playback/quark_chunk",
@@ -302,7 +302,7 @@ internal fun PlaybackSectionContent(state: SettingsUiState, viewModel: SettingsV
                 QuarkRangeDataSource.prefs(context).edit().putInt("chunk_mib", it).apply()
                 chunkMiB = it
             },
-            chipLabel = { if (it == 0) stringResource(R.string.quark_chunk_off) else "$it MiB" },
+            valueLabel = if (chunkMiB == 0) stringResource(R.string.quark_chunk_off) else "$chunkMiB MiB",
         )
         var prefetchCount by remember { mutableStateOf(QuarkRangeDataSource.prefetchCount(context)) }
         PresetChipRow(

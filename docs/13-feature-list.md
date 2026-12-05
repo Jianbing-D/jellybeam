@@ -997,7 +997,7 @@ public display.)*
 Transcoding-by-default, silent/unattended app installation,
 About-window physics.
 
-Playback settings include a Quark CDN read size (Off, 1, 2, 4 or 8 MiB), default 2 MiB. With a read size selected, choose 0–4 chunks to prefetch. Zero (the default) reads sequentially. Both settings apply when opening a stream.
+Playback settings include a discrete Quark CDN read-size slider (Off, 2, 4, 8, 16, 32, 50, 64, 100, 128, 200 or 256 MiB). The default and the replacement for the old 1 MiB setting are 2 MiB. With a read size selected, choose 0–4 chunks to prefetch. Zero (the default) reads sequentially. Both settings apply when opening a stream.
 
 Movie and episode detail pages show the file source below Play. Selecting another copy uses that Jellyfin item’s own playback address and saved position. Sources are scoped to the current library and episode.
 
@@ -1006,3 +1006,5 @@ On a paired TV, live channel details offer live playback through Cctv1Direct. Th
 The private TV build uses horizontal glass navigation on Home and main browse pages. Left and Right highlight destinations, Select opens one and Down returns to page content. Home and server libraries stay on the bar. The gear at the right opens the remaining destinations and account actions.
 
 When the server provides country collections marked “ · 直播频道”, Live TV opens a country poster grid. Selecting a country opens its channel grid, and the separate Collections library is hidden.
+
+Movie and episode pages show the selected physical copy’s details inline below the source selector. Stream properties come from the corresponding Jellyfin item. Separately labeled filename tags and the original basename help identify editions, including cloud STRM files.

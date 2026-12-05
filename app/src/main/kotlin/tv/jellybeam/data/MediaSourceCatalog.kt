@@ -16,6 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import uniffi.jellybeam_core.ImageUrlPrefix
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** One physical Jellyfin target. Playback always uses its own item id and session. */
@@ -198,6 +199,67 @@ internal class MediaSourceRepository {
                     null
                 }
             }
+        }
+
+    // A STRM contains a path, not stream metadata. Read only small, complete pointers without following redirects.
+    private fun pointerFilename(auth: ImageUrlPrefix, itemId: String): String? {
+        val max = 4096L
+        val req = request(auth, listOf("Items", itemId, "Download"), emptyMap()).newBuilder()
+            .header("Range", "bytes=0-${max - 1}").header("Accept-Encoding", "identity").build()
+        return client.newCall(req).execute().use { response ->
+            val body = response.body ?: return@use null
+            val size = body.contentLength()
+            if (size !in 1..max || response.code !in setOf(200, 206)) return@use null
+            if (response.code == 206 && response.header("Content-Range") != "bytes 0-${size - 1}/$size") return@use null
+            val text = body.source().readUtf8(size).trim()
+            if (text.startsWith("/mnt/openlist/")) originalBasename(text) else null
+        }
+    }
+
+    suspend fun details(auth: ImageUrlPrefix, user: String, ids: List<String>): Map<String, SourceDetails> =
+        withContext(Dispatchers.IO) {
+            val result = mutableMapOf<String, SourceDetails>()
+            for (batch in ids.distinct().chunked(40)) {
+                val raw = json(auth, listOf("Users", user, "Items"), mapOf(
+                    "Ids" to batch.joinToString(","), "Fields" to "Path,MediaSources,MediaStreams",
+                    "EnableImages" to "false", "EnableUserData" to "false",
+                ))
+                for (item in JSONObject(raw).getJSONArray("Items").objects()) {
+                    val id = mirrorItemId(item.getString("Id"))
+                    if (id !in batch) continue
+                    val sources = item.optJSONArray("MediaSources")?.objects().orEmpty()
+                    val source = sources.firstOrNull { mirrorItemId(it.optString("Id")) == id } ?: sources.singleOrNull()
+                    val streams = source?.optJSONArray("MediaStreams")?.objects()?.takeIf { it.isNotEmpty() }
+                        ?: item.optJSONArray("MediaStreams")?.objects().orEmpty().takeIf { sources.size <= 1 }.orEmpty()
+                    val path = item.stringOrNull("Path")
+                    val pointer = path?.endsWith(".strm", true) == true
+                    val filename = if (pointer) try { pointerFilename(auth, id) } catch (_: IOException) { null }
+                        else originalBasename(source?.stringOrNull("Path") ?: path)
+                    val specs = buildList {
+                        val container = source?.stringOrNull("Container") ?: item.stringOrNull("Container")
+                        container?.takeUnless { it.equals("strm", true) }?.uppercase(Locale.ROOT)?.let(::add)
+                        for (stream in streams) {
+                            if (stream.optString("Type") == "Video") {
+                                val w = stream.optInt("Width")
+                                val h = stream.optInt("Height")
+                                if (w > 0 && h > 0) add("${w}×${h}")
+                                stream.stringOrNull("Codec")?.uppercase(Locale.ROOT)?.let(::add)
+                                val hdr = stream.stringOrNull("VideoRangeType")?.takeUnless { it.equals("unknown", true) }
+                                    ?: stream.stringOrNull("VideoRange")?.takeUnless { it.equals("unknown", true) }
+                                hdr?.let(::add)
+                            } else if (stream.optString("Type") == "Audio") {
+                                val audio = stream.stringOrNull("DisplayTitle") ?: listOfNotNull(
+                                    stream.stringOrNull("Profile"), stream.stringOrNull("Codec")?.uppercase(Locale.ROOT),
+                                    stream.optInt("Channels").takeIf { it > 0 }?.let { "${it}ch" }, stream.stringOrNull("Language")
+                                ).joinToString(" ")
+                                if (audio.isNotBlank()) add(audio)
+                            }
+                        }
+                    }.distinct()
+                    result[id] = SourceDetails(specs, filename, filenameTags(filename))
+                }
+            }
+            result
         }
 
     suspend fun unavailable(auth: ImageUrlPrefix, sources: List<MediaFileSource>): Set<String> = coroutineScope {
