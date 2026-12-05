@@ -28,6 +28,8 @@ import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
 import java.io.EOFException
 import kotlin.math.abs
+import tv.jellybeam.player.iso.BLURAY_ISO_SCHEME
+import tv.jellybeam.player.iso.createBlurayTsExtractor
 import tv.jellybeam.player.subtitleClockUs
 import uniffi.jellybeam_core.AssOverlay
 import uniffi.jellybeam_core.AssSample
@@ -142,6 +144,7 @@ class AssExtractorsFactory(
     private val fonts: AssFontSink,
     private val seekIndexes: SeekIndexStore? = null,
     private val base: DefaultExtractorsFactory = DefaultExtractorsFactory(),
+    private val blurayStreamLanguagesByPid: () -> Map<Int, String?> = { emptyMap() },
 ) : ExtractorsFactory {
     private var subtitleParserFactory: SubtitleParser.Factory = DefaultSubtitleParserFactory()
     private var transcoding = true
@@ -176,8 +179,16 @@ class AssExtractorsFactory(
 
     override fun createExtractors(): Array<Extractor> = swap(base.createExtractors(), seekIndex = null)
 
-    override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
-        swap(base.createExtractors(uri, responseHeaders), seekIndexSlot(uri.toString(), responseHeaders))
+    override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
+        if (uri.scheme == BLURAY_ISO_SCHEME ||
+            responseHeaders.entries.any { (k, v) ->
+                k.equals(tv.jellybeam.player.iso.BLURAY_ISO_HEADER, ignoreCase = true) && v.any { it == "1" }
+            }
+        ) {
+            return arrayOf(createBlurayTsExtractor(subtitleParserFactory, blurayStreamLanguagesByPid))
+        }
+        return swap(base.createExtractors(uri, responseHeaders), seekIndexSlot(uri.toString(), responseHeaders))
+    }
 
     /** Loader thread, once per load (docs/18 §5.4): the stored index is a hit only for the same size and validator. */
     internal fun seekIndexSlot(url: String, responseHeaders: Map<String, List<String>>): SeekIndexSlot? {

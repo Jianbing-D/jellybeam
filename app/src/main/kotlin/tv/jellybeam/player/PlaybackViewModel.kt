@@ -971,6 +971,7 @@ class PlaybackViewModel internal constructor(
         override fun onIsLoadingChanged(isLoading: Boolean) = observeEnd()
 
         override fun onTracksChanged(tracks: Tracks) {
+            refreshSeekable()
             // Stamped with the plan on screen at receipt, so a later plan never reads them as its own; a prepared stream lists its video or text.
             val announced = tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO || it.type == C.TRACK_TYPE_TEXT }
             currentPlan?.let { sendTrack(TrackEvent.Tracks(it.playSessionId, rowsOnScreen(tracks), announced)) }
@@ -1826,9 +1827,10 @@ class PlaybackViewModel internal constructor(
             val detail = runCatchingCancellable { gateway.getPlaybackOsdDetail(scope.itemId, mediaSourceId, scope.accountEpoch) }.getOrNull()
             scope.ifCurrent {
                 _state.update {
+                    val serverChapters = detail?.chapters.orEmpty()
                     it.copy(
                         playbackStatsDetail = detail,
-                        chapters = detail?.chapters.orEmpty(),
+                        chapters = if (serverChapters.isNotEmpty()) serverChapters else it.chapters,
                     )
                 }
                 startTrickplay(scope, detail?.trickplay)
@@ -2476,7 +2478,25 @@ class PlaybackViewModel internal constructor(
      * the file can't seek to plays from the start and says so once. */
     private fun refreshSeekable() {
         val seekability = playerHolder.seekability
-        if (_state.value.seekability != seekability) _state.update { it.copy(seekability = seekability) }
+        val resolvedDuration = if (_state.value.durationTicks == null || (_state.value.durationTicks ?: 0L) <= 0L) {
+            playerHolder.durationTicks()?.takeIf { it > 0L }
+        } else {
+            null
+        }
+        val resolvedChapters = if (_state.value.chapters.isEmpty()) {
+            playerHolder.blurayChapters().takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+        if (_state.value.seekability != seekability || resolvedDuration != null || resolvedChapters != null) {
+            _state.update { state ->
+                state.copy(
+                    seekability = seekability,
+                    durationTicks = resolvedDuration ?: state.durationTicks,
+                    chapters = resolvedChapters ?: state.chapters,
+                )
+            }
+        }
         if (seekability != Seekability.UNKNOWN && resumeNoticePending) {
             resumeNoticePending = false
             if (seekability == Seekability.UNSEEKABLE) notifySeekUnavailable()

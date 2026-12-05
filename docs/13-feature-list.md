@@ -1009,6 +1009,8 @@ When the server provides country collections marked “ · 直播频道”, Live
 
 Movie and episode pages show the selected physical copy’s details inline below the source selector. Stream properties come from the corresponding Jellyfin item. Separately labeled filename tags and the original basename help identify editions, including cloud STRM files.
 
+Remote Blu-ray ISO files (including cloud STRM redirects) stream directly on the TV without downloading the full image: the player reads the UDF 2.50/2.60 filesystem and BDMV MPLS playlists over small HTTP Range requests, selects the main-feature playlist, strips 192-byte BDAV M2TS packets into a seekable 188-byte MPEG-TS stream backed by the chunked Quark range loader (with automatic expired-URL refresh), exposes HDMV DTS-HD MA/DTS/TrueHD/AC-3 audio and PGS graphic subtitles with MPLS language tags, and populates timeline duration and chapters directly from the playlist.
+
 ### TV presentation and coverage
 
 The TV client uses a dark neutral canvas, system sans-serif text, Liquid Glass floating chrome with directional specular rims, softly shaded artwork with specular focus sheen and baked drop shadows, and high-contrast focus with tactile press feedback, edge-boundary nudges, and optional D-pad navigation sounds (configurable under Settings -> Appearance). Backdrop and player OSD scrims are pre-baked with dithering, opaque artwork transitions dissolve without mid-fade dimming, and vertical scrolling panels cancel stale focus-scroll animations. The branded Jellybeam wordmark and the user's chosen accent remain. The shared dimensions are in `TvDesign`. Content comes from the active Jellyfin server.

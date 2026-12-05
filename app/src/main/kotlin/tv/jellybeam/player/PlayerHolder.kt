@@ -54,6 +54,8 @@ import tv.jellybeam.player.ass.PlainSsaRenderer
 import tv.jellybeam.player.ass.shouldSendPosition
 import tv.jellybeam.player.ass.assLineLiftPercent
 import tv.jellybeam.player.ass.isRawSsa
+import tv.jellybeam.player.iso.BlurayIsoDataSource
+import tv.jellybeam.player.iso.BlurayIsoSessionCache
 import uniffi.jellybeam_core.AssOverlay
 import uniffi.jellybeam_core.AssSample
 import tv.jellybeam.AppGraph
@@ -148,6 +150,12 @@ interface PlaybackPlayer {
     val playbackState: Int
 
     fun currentPositionTicks(): Long
+
+    /** Media3's resolved stream duration in Jellyfin ticks, or `null` when unknown (e.g. before timeline loads). */
+    fun durationTicks(): Long? = null
+
+    /** Chapters resolved locally from a Blu-ray ISO MPLS playlist when server metadata has none. */
+    fun blurayChapters(): List<uniffi.jellybeam_core.ChapterInfoFfi> = emptyList()
 
     /**
      * How far into the item Media3 has actually buffered, in Jellyfin ticks -- an absolute position
@@ -420,6 +428,7 @@ class PlayerHolder(
      * so a late segment of an earlier load or plan never counts toward this one. Main-thread writes only, in [load]. */
     private var itemGate: OutOfMediaGate? = null
     private val quarkPrefetch = QuarkPrefetchRegistry()
+    private val blurayIsoCache = BlurayIsoSessionCache()
 
     /** Serializes [seekBy]'s `player.seekTo` calls; main-thread only like every field here that
      * Media3's callbacks touch without synchronization. */
@@ -625,15 +634,33 @@ class PlayerHolder(
             .getOrNull()
         // One factory per item, so each item's extractors bind its generation at setMediaItem (docs/13).
         val mediaSourceFactory = ItemBoundMediaSourceFactory(assFonts, snapFirstSelection = { currentLoadIsResume }) { sink ->
-            DefaultMediaSourceFactory(appContext, AssExtractorsFactory(sink, AppGraph.seekIndexStore))
+            DefaultMediaSourceFactory(
+                appContext,
+                AssExtractorsFactory(
+                    sink,
+                    AppGraph.seekIndexStore,
+                    blurayStreamLanguagesByPid = { blurayIsoCache.latestStreamLanguagesByPid() },
+                ),
+            )
                 .setSubtitleParserFactory(AssAwareSubtitleParserFactory())
                 .setDataSourceFactory {
-                    QuarkRangeDataSource(
-                        CancelingDataSourceFactory(httpDataSourceFactory, pendingCall, itemGate).createDataSource(),
-                        QuarkRangeDataSource.size(appContext) * 1024L * 1024L,
-                        QuarkRangeDataSource.prefetchCount(appContext),
-                        httpClient,
-                        quarkPrefetch,
+                    val chunkBytes = QuarkRangeDataSource.size(appContext) * 1024L * 1024L
+                    val prefetch = QuarkRangeDataSource.prefetchCount(appContext)
+                    BlurayIsoDataSource(
+                        upstreamFactory = {
+                            QuarkRangeDataSource(
+                                CancelingDataSourceFactory(httpDataSourceFactory, pendingCall, itemGate).createDataSource(),
+                                chunkBytes,
+                                prefetch,
+                                httpClient,
+                                quarkPrefetch,
+                            )
+                        },
+                        calls = httpClient,
+                        chunkSize = chunkBytes,
+                        prefetchCount = prefetch,
+                        registry = quarkPrefetch,
+                        sessionCache = blurayIsoCache,
                     )
                 }
                 // Media3's DefaultLoadErrorHandlingPolicy gives up after ~3 fast retries, not enough to
@@ -825,6 +852,7 @@ class PlayerHolder(
         // docs/18 §7: opened before setMediaItem, whose callbacks belong to this load; the gate posts its reads tagged.
         onEndInput?.invoke(EndEvent.LoadOpened(generation))
         quarkPrefetch.invalidate(retire = true)
+        blurayIsoCache.clearLatest()
         itemGate = if (transcode) OutOfMediaGate(generation) { e -> seekTimeoutHandler.post { onEndInput?.invoke(e) } } else null
         tracksMarked = false
         readyMarked = false
@@ -1261,8 +1289,18 @@ class PlayerHolder(
     }
 
     /** `null` before Media3 knows the duration, matching [SeekMath.clampSeekTarget]'s contract. */
-    fun durationTicks(): Long? =
-        player.duration.takeIf { it != C.TIME_UNSET }?.let { PlaybackTicks.msToTicks(it) }
+    override fun durationTicks(): Long? =
+        player.duration.takeIf { it != C.TIME_UNSET && it > 0L }?.let { PlaybackTicks.msToTicks(it) }
+            ?: blurayIsoCache.latestPlaylist()?.totalDurationMs?.takeIf { it > 0L }?.let { PlaybackTicks.msToTicks(it) }
+
+    override fun blurayChapters(): List<uniffi.jellybeam_core.ChapterInfoFfi> =
+        blurayIsoCache.latestPlaylist()?.chapters?.map { ch ->
+            uniffi.jellybeam_core.ChapterInfoFfi(
+                name = "Chapter ${ch.index + 1}",
+                startPositionTicks = PlaybackTicks.msToTicks(ch.startMs),
+                imageTag = null,
+            )
+        }.orEmpty()
 
     /**
      * Routed through [SeekSerializer] (docs/18 §5) so a fast run of D-pad presses never fires two
