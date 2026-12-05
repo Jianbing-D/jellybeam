@@ -23,7 +23,7 @@ internal class QuarkPrefetchRegistry {
     fun invalidate(retire: Boolean = false) { readers.forEach { it.invalidate(retire) } }
 }
 
-/** Split only confirmed Quark original downloads, after the server's ordinary redirects. */
+/** Split original CDN reads after redirects; mobile uses an independent sequential range policy. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class QuarkRangeDataSource(
     private val upstream: DataSource,
@@ -33,6 +33,10 @@ internal class QuarkRangeDataSource(
     private val registry: QuarkPrefetchRegistry,
 ) : DataSource by upstream {
     private var cdn: Uri? = null
+    private var mobile = false
+    private val blockSize get() = if (mobile) 4L * 1024 * 1024 else chunkSize
+    private val aheadCount get() = if (mobile) 0 else prefetchCount
+    private val logTag get() = if (mobile) "MobileRange" else TAG
     private var position = 0L
     private var end = 0L
     private var remaining = 0L
@@ -54,8 +58,9 @@ internal class QuarkRangeDataSource(
     override fun open(dataSpec: DataSpec): Long {
         val length = upstream.open(dataSpec)
         val resolved = upstream.uri ?: return length
-        if (chunkSize <= 0 || resolved.scheme != "https" ||
-            resolved.host?.endsWith(".drive.quark.cn", ignoreCase = true) != true ||
+        mobile = resolved.host?.endsWith(".cmecloud.cn", ignoreCase = true) == true
+        if ((!mobile && (chunkSize <= 0 || resolved.host?.endsWith(".drive.quark.cn", ignoreCase = true) != true)) ||
+            resolved.scheme != "https" ||
             dataSpec.httpMethod != DataSpec.HTTP_METHOD_GET || length <= 0 ||
             dataSpec.length != C.LENGTH_UNSET.toLong()) return length
 
@@ -76,7 +81,7 @@ internal class QuarkRangeDataSource(
         if (!flush && unreportedBytes < 64 * 1024) return
         val now = SystemClock.elapsedRealtime()
         if (unreportedBytes > 0 && (flush || now - lastReport >= 500)) {
-            Log.d(TAG, "payload bytes=$unreportedBytes")
+            Log.d(logTag, "payload bytes=$unreportedBytes")
             unreportedBytes = 0
             lastReport = now
         }
@@ -90,10 +95,10 @@ internal class QuarkRangeDataSource(
         }?.value?.firstOrNull()
         val host = source.uri?.host
         if (actual != "bytes $start-${start + size - 1}/$total" ||
-            host?.endsWith(".drive.quark.cn", ignoreCase = true) != true) {
-            throw IOException("Unexpected Quark byte range")
+            source.uri?.scheme != "https" || host?.endsWith(if (mobile) ".cmecloud.cn" else ".drive.quark.cn", ignoreCase = true) != true) {
+            throw IOException("Unexpected CDN byte range")
         }
-        Log.d(TAG, "range host=$host start=$start length=$size prefetch=$prefetchCount")
+        Log.d(logTag, "range host=$host start=$start length=$size prefetch=$aheadCount")
     }
 
     /** Owns a single HTTP exchange so a UI seek can interrupt the socket even during open(). */
@@ -167,9 +172,9 @@ internal class QuarkRangeDataSource(
     private fun fillAhead(target: Uri, next: Long, generation: Long) {
         if (epoch != generation || retired) return
         var start = next
-        repeat(prefetchCount) {
+        repeat(aheadCount) {
             if (start >= end) return
-            val size = minOf(chunkSize, end - start).toInt()
+            val size = minOf(blockSize, end - start).toInt()
             if (start !in ahead) {
                 val fetch = Fetch(start, size, target, end)
                 ahead[start] = fetch
@@ -193,6 +198,7 @@ internal class QuarkRangeDataSource(
         val target = cdn ?: return upstream.read(buffer, offset, length)
         if (length == 0) return 0
         if (position == end) return C.RESULT_END_OF_INPUT
+        var mobileRetries = 0
         while (true) {
             val generation = synchronized(this) {
                 if (retired || Thread.currentThread().isInterrupted) throw InterruptedIOException("Quark read cancelled")
@@ -207,7 +213,14 @@ internal class QuarkRangeDataSource(
                 val result = readRange(target, generation, buffer, offset, length)
                 if (result > 0) return result
             } catch (e: IOException) {
-                if (synchronized(this) { generation == epoch || retired } || Thread.currentThread().isInterrupted) throw e
+                if (synchronized(this) { retired } || Thread.currentThread().isInterrupted) throw e
+                if (synchronized(this) { generation == epoch }) {
+                    if (!mobile || mobileRetries >= 2 || (e !is EOFException && e !is java.net.ProtocolException && e.cause !is java.net.ProtocolException)) throw e
+                    mobileRetries++
+                    Log.w(logTag, "Reopening incomplete range at byte $position")
+                    clearCurrent()
+                    remaining = 0
+                }
                 // A seek inside Media3's existing buffer may reuse this loader. Reopen at the next unconsumed byte.
             }
         }
@@ -219,7 +232,7 @@ internal class QuarkRangeDataSource(
         if (boundary) {
             synchronized(this) {
                 if (generation != epoch || retired) return 0
-                remaining = minOf(chunkSize, end - position)
+                remaining = minOf(blockSize, end - position)
                 current = ahead.remove(position)
                 if (current == null) foreground = RangeCall()
             }
@@ -232,12 +245,12 @@ internal class QuarkRangeDataSource(
         } else {
             slot.buffer.readAt((position - slot.start).toInt(), buffer, offset, max)
         }
-        if (count <= 0) throw EOFException("Incomplete Quark byte range")
+        if (count <= 0) throw EOFException("Incomplete CDN byte range")
         if (boundary) {
             val elapsed = (SystemClock.elapsedRealtimeNanos() - before) / 1_000_000.0
-            Log.d(TAG, "boundary start=$position waitMs=$elapsed first=$first")
+            Log.d(logTag, "boundary start=$position waitMs=$elapsed first=$first")
             first = false
-            if (prefetchCount > 0) fillAhead(target, position + remaining, generation)
+            if (aheadCount > 0) fillAhead(target, position + remaining, generation)
         }
         position += count
         remaining -= count

@@ -997,7 +997,7 @@ public display.)*
 Transcoding-by-default, silent/unattended app installation,
 About-window physics.
 
-Playback settings include a discrete Quark CDN read-size slider (Off, 2, 4, 8, 16, 32, 50, 64, 100, 128, 200 or 256 MiB). The default and the replacement for the old 1 MiB setting are 2 MiB. With a read size selected, choose 0–4 chunks to prefetch. Zero (the default) reads sequentially. Both settings apply when opening a stream.
+Playback settings include a discrete Quark CDN read-size slider (Off, 2, 4, 8, 16, 32, 50, 64, 100, 128, 200 or 256 MiB). The default and the replacement for the old 1 MiB setting are 2 MiB. With a read size selected, choose 0–4 chunks to prefetch. Zero (the default) reads sequentially. Both settings apply when opening a Quark stream. China Mobile Cloud originals use separate, sequential 4 MiB HTTP ranges, with bounded retries at the next unread byte after a premature end of response.
 
 Movie and episode detail pages show the file source below Play. Selecting another copy uses that Jellyfin item’s own playback address and saved position. Sources are scoped to the current library and episode.
 
