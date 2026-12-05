@@ -43,6 +43,9 @@
     <string name="sign_in_discovery_saved">Saved</string>
     <string name="sign_in_discovery_retry">Search again</string>
 
+    <!-- Detail screen live channel primary action. -->
+    <string name="detail_play_live">Watch live</string>
+
     <!-- Detail screen tier-2 section headers (docs/11-detail-ux-spec.md
          items 9 and 13). "Similar Titles" matches the spec doc's own
          section name verbatim, not this pass's build-list paraphrase
@@ -234,6 +237,8 @@
     <string name="settings_appearance_hint_use">Use %1$s</string>
     <string name="settings_appearance_hint_back">Back</string>
     <string name="settings_appearance_hint_keep">Keep %1$s</string>
+    <string name="settings_appearance_sounds_title">Navigation sounds</string>
+    <string name="settings_appearance_sounds_desc">Play a subtle click when moving focus with the remote.</string>
 
     <!-- Home section, "Next Up" subgroup: the group header carries "Next
          Up" now, so the cutoff row's own label is just "Cutoff". -->

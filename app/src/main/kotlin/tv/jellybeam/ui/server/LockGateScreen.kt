@@ -1,11 +1,14 @@
 package tv.jellybeam.ui.server
 
+import androidx.compose.foundation.layout.padding
+import tv.jellybeam.TvDesign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -16,8 +19,8 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.R
 import uniffi.jellybeam_core.AccountInfo
@@ -42,12 +45,19 @@ fun LockGateScreen(
     val focusManager = LocalFocusManager.current
     Box(Modifier.fillMaxSize().background(JellybeamTheme.Notte), contentAlignment = Alignment.Center) {
         Column(
-            modifier = Modifier.width(620.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .padding(horizontal = TvDesign.SafeHorizontal, vertical = TvDesign.SafeVertical)
+                .widthIn(max = 680.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .serverPanel()
+                .padding(TvDesign.SectionGap),
+            verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             ServerHeading(stringResource(R.string.server_management_locked), account)
             PatternPad(
+                modifier = Modifier.patternFocusSurface(),
                 submit = submit,
                 onAccepted = { onAccepted() },
                 onCancel = onBack,
@@ -57,7 +67,9 @@ fun LockGateScreen(
             if (others.isNotEmpty()) {
                 BasicText(
                     text = stringResource(R.string.lock_gate_other_servers),
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 14.sp),
+                    modifier = Modifier.align(Alignment.Start).padding(start = 4.dp, top = 8.dp),
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2,
+                        fontSize = TvDesign.Body, fontWeight = FontWeight.SemiBold),
                 )
                 AccountRows(others, activeAccountIndex = null) { onPickOther(others[it.toInt()]) }
             }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -37,30 +37,38 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import tv.jellybeam.AccentScheme
 import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
+import tv.jellybeam.ui.common.NudgeDirection
+import tv.jellybeam.ui.common.rememberEdgeNudgeState
+import tv.jellybeam.ui.common.tvEdgeNudge
+import tv.jellybeam.ui.common.tvLiquidGlass
 import tv.jellybeam.ui.focus.FocusRestorer
 import tv.jellybeam.ui.focus.asFocusTarget
 import tv.jellybeam.ui.focus.focusKey
+import tv.jellybeam.ui.focus.latestBringIntoView
 import tv.jellybeam.ui.focus.rememberFocusMemory
+import tv.jellybeam.ui.nav.LocalHomeNavRequester
 
-private val PAGE_MARGIN = 32.dp
-private val RAIL_PANE_GAP = 24.dp
+private val PAGE_MARGIN = TvDesign.PageInset
+private val RAIL_PANE_GAP = TvDesign.SectionGap
 
-// A focused last row's ring bottom edge would otherwise clip at the viewport bottom: container
-// bounds, not the ring's outset, are the hard scroll limit. Applied after `.verticalScroll`
-// (same 24dp token as [tv.jellybeam.ui.nav.NavDrawerHost]) so it's part of scrollable content, top
-// and bottom for the symmetric case.
-private val PANE_CONTENT_VERTICAL_PADDING = 24.dp
+private val PANE_TOP_PADDING = 10.dp
+private val PANE_HORIZONTAL_BLEED = 20.dp
 
 // About's pane spans the page height, so this is also the brand mark's distance from the screen top.
 private val ABOUT_PANE_VERTICAL_PADDING = 22.dp
@@ -163,11 +171,16 @@ fun SettingsScreen(
     Box(modifier = Modifier.fillMaxSize().background(JellybeamTheme.Notte)) {
         // Blank Notte background only, matching MainActivity's between-screens convention -- state
         // reloads on entry, so there's a real (if brief) window with nothing to render yet.
-        if (state.isLoading) return@Box
+        if (state.isLoading) {
+            BasicText(stringResource(R.string.settings_title), Modifier.padding(PAGE_MARGIN),
+                style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontSize = TvDesign.Title, color = JellybeamTheme.Panna))
+            return@Box
+        }
 
         CompositionLocalProvider(LocalSettingsFocusMemory provides memory) {
+            val topNavigation = LocalHomeNavRequester.current
             // One pane, two placements: beside the rail, or (About) over the full page height.
-            val pane: @Composable (Modifier, Dp) -> Unit = { paneModifier, contentPadding ->
+            val pane: @Composable (Modifier, Dp) -> Unit = { paneModifier, topPadding ->
                 // §3 pane entry point: `enter` hands focus to this section's recorded last-focused
                 // row/chip or else the first row (never the spatially nearest). One target per
                 // section, reading the key only inside `enter`, so a focus move recomposes nothing.
@@ -183,25 +196,50 @@ fun SettingsScreen(
                         modifier = paneModifier
                             .focusProperties {
                                 enter = { paneEntry.resolve() ?: FocusRequester.Default }
-                                // Up/Down never leave the pane (past the last or first row the
-                                // D-pad stops), and Left returns to the active section's rail row
-                                // rather than the spatially nearest one, which would switch sections.
+                                // Up from the top row reaches the top navigation bar; Down stops at
+                                // the last row; Left returns to the active section's rail row rather
+                                // than the spatially nearest one, which would switch sections.
                                 exit = { direction ->
                                     when (direction) {
-                                        FocusDirection.Up, FocusDirection.Down -> FocusRequester.Cancel
+                                        FocusDirection.Up -> topNavigation ?: FocusRequester.Cancel
+                                        FocusDirection.Down -> FocusRequester.Cancel
                                         FocusDirection.Left -> railFocusRequesters.getValue(activeSection)
                                         else -> FocusRequester.Default
                                     }
                                 }
                             }
                             .focusGroup()
-                            .then(if (activeSection == SettingsSection.UPDATES) Modifier else Modifier.verticalScroll(paneScroll))
-                            .padding(vertical = if (activeSection == SettingsSection.UPDATES) 0.dp else contentPadding),
+                            .then(
+                                if (activeSection == SettingsSection.UPDATES) {
+                                    Modifier
+                                } else {
+                                    Modifier.verticalScroll(paneScroll).latestBringIntoView(paneScroll)
+                                },
+                            )
+                            // Post-scroll padding reserves space for the final choice and its focus lift.
+                            .padding(PaddingValues(
+                                start = PANE_HORIZONTAL_BLEED,
+                                end = PANE_HORIZONTAL_BLEED,
+                                top = if (activeSection == SettingsSection.UPDATES) 0.dp else topPadding,
+                                bottom = if (activeSection == SettingsSection.UPDATES) 0.dp else TvDesign.SafeVertical,
+                            )),
                     ) {
                         CompositionLocalProvider(
                             LocalSettingsPaneEntryKey provides paneEntry,
                             LocalSettingsRailEntry provides railFocusRequesters.getValue(activeSection),
                         ) {
+                            if (activeSection != SettingsSection.ABOUT && activeSection != SettingsSection.UPDATES) {
+                                BasicText(
+                                    stringResource(activeSection.labelRes),
+                                    Modifier.padding(start = 4.dp, bottom = TvDesign.RowItemGap),
+                                    style = TextStyle(
+                                        fontFamily = JellybeamTheme.Archivo,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = JellybeamTheme.Panna,
+                                        fontSize = TvDesign.Section,
+                                    ),
+                                )
+                            }
                             when (activeSection) {
                                 SettingsSection.HOME -> HomeSectionContent(state, viewModel)
                                 SettingsSection.APPEARANCE -> AppearanceSectionContent(
@@ -220,7 +258,7 @@ fun SettingsScreen(
                                     activeSection = SettingsSection.HOME
                                     railFocusRequesters.getValue(SettingsSection.HOME).requestFocus()
                                 }
-                                SettingsSection.ABOUT -> AboutSectionContent(scrollSnap = aboutSnap, paneTopInset = contentPadding)
+                                SettingsSection.ABOUT -> AboutSectionContent(scrollSnap = aboutSnap, paneTopInset = topPadding)
                             }
                         }
                     }
@@ -230,13 +268,12 @@ fun SettingsScreen(
             Column(modifier = Modifier.fillMaxSize()) {
                 BasicText(
                     text = stringResource(R.string.settings_title),
-                    modifier = Modifier.padding(start = PAGE_MARGIN, end = PAGE_MARGIN, top = PAGE_MARGIN, bottom = 16.dp),
+                    modifier = Modifier.padding(start = PAGE_MARGIN, end = PAGE_MARGIN, top = TvDesign.SafeVertical, bottom = TvDesign.RowItemGap),
                     style = TextStyle(
                         fontFamily = JellybeamTheme.Archivo,
                         fontWeight = FontWeight.Bold,
                         color = JellybeamTheme.Panna,
-                        // 28sp: same TEXT_TITLE tier LibraryScreen's header uses.
-                        fontSize = 28.sp,
+                        fontSize = TvDesign.Hero,
                     ),
                 )
 
@@ -244,16 +281,19 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .padding(start = PAGE_MARGIN, end = PAGE_MARGIN, bottom = PAGE_MARGIN),
+                        .padding(start = PAGE_MARGIN, end = PAGE_MARGIN, bottom = TvDesign.SafeVertical),
                 ) {
+                    val railNudge = rememberEdgeNudgeState()
+                    val lastSection = SettingsSection.entries.last()
                     Column(
                         modifier = Modifier
                             .width(RAIL_WIDTH)
                             .fillMaxHeight()
-                            .background(JellybeamTheme.Surface, RoundedCornerShape(12.dp))
+                            .tvEdgeNudge(railNudge)
+                            .tvLiquidGlass(cornerRadius = TvDesign.PanelRadius, tint = JellybeamTheme.Surface.copy(alpha = 0.86f))
                             .verticalScroll(rememberScrollState())
-                            .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(ROW_GAP),
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         sections.forEach { section ->
                             SettingsRailRow(
@@ -266,6 +306,24 @@ fun SettingsScreen(
                                     // [FocusRestorer] rule 1 can find the exact row left on.
                                     .focusKey(memory, railFocusKey(section))
                                     .focusRequester(railFocusRequesters.getValue(section))
+                                    .then(
+                                        if (section == lastSection) {
+                                            Modifier.onPreviewKeyEvent { event ->
+                                                if (
+                                                    event.type == KeyEventType.KeyDown &&
+                                                    event.key == Key.DirectionDown &&
+                                                    event.nativeKeyEvent.repeatCount == 0
+                                                ) {
+                                                    railNudge.trigger(NudgeDirection.Down)
+                                                    true
+                                                } else {
+                                                    false
+                                                }
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
                                     // Switch pane on focus arrival, not focus+Select (see class
                                     // doc). Guarded so refocusing the active row is a no-op.
                                     .onFocusChanged { focusState ->
@@ -280,7 +338,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(RAIL_PANE_GAP))
 
                     if (activeSection != SettingsSection.ABOUT) {
-                        pane(Modifier.weight(1f).fillMaxHeight(), PANE_CONTENT_VERTICAL_PADDING)
+                        pane(Modifier.weight(1f).fillMaxHeight(), PANE_TOP_PADDING)
                     }
                 }
             }
@@ -291,7 +349,7 @@ fun SettingsScreen(
                 pane(
                     Modifier
                         .fillMaxSize()
-                        .padding(start = PAGE_MARGIN + RAIL_WIDTH + RAIL_PANE_GAP, end = PAGE_MARGIN, bottom = PAGE_MARGIN),
+                        .padding(start = PAGE_MARGIN + RAIL_WIDTH + RAIL_PANE_GAP, end = PAGE_MARGIN, bottom = TvDesign.SafeVertical),
                     ABOUT_PANE_VERTICAL_PADDING,
                 )
             }

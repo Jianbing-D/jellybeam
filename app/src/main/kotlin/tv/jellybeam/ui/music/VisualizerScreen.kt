@@ -43,6 +43,7 @@ import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.i18n.uppercaseUi
 import tv.jellybeam.player.music.MusicPlaybackOwner
 import tv.jellybeam.ui.common.archivo
@@ -206,7 +207,7 @@ internal fun AmbientVisualizer(owner: MusicPlaybackOwner, paused: Boolean, pause
             BasicText(
                 stringResource(R.string.music_paused_at, formatTrackTime(pausedAtMs)).uppercaseUi(),
                 Modifier.align(Alignment.BottomStart).padding(start = 60.dp, bottom = 48.dp),
-                style = monoStyle(JellybeamTheme.Grigio, 11),
+                style = monoStyle(JellybeamTheme.Grigio, TvDesign.Caption),
             )
         }
     }

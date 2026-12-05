@@ -1,6 +1,7 @@
 package tv.jellybeam.ui.home.quickview
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,10 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -40,9 +39,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.i18n.uppercaseUi
+import tv.jellybeam.ui.common.PILL_SHAPE
+import tv.jellybeam.ui.common.tvControlLift
 import tv.jellybeam.ui.focus.ringClearScrollDistance
 import uniffi.jellybeam_core.ShuffleSource
 import uniffi.jellybeam_core.ShuffleSourceRef
@@ -55,7 +56,6 @@ import tv.jellybeam.ui.nav.OwnDrawerLeft
 @Composable
 internal fun ShuffleChooser(env: QvEnv, sources: List<ShuffleSource>, requester: FocusRequester) {
     val strings = env.strings
-    val accent = LocalAccent.current
     val listState = rememberLazyListState()
     // docs/32 §1.8: the chooser opens on the saved source's row, else the first; a reloaded list starts again.
     var cursor by remember(sources) { mutableIntStateOf(chooserStart(sources, env.home.lastShuffle)) }
@@ -68,13 +68,14 @@ internal fun ShuffleChooser(env: QvEnv, sources: List<ShuffleSource>, requester:
         val by = chooserScrollBy(row?.offset, row?.size ?: 0, info.viewportStartOffset, info.viewportEndOffset, listPadPx)
         if (by == null) listState.scrollToItem(cursor) else if (by != 0f) listState.animateScrollBy(by)
     }
+    val panelShape = RoundedCornerShape(topStart = TvDesign.PanelRadius, bottomStart = TvDesign.PanelRadius)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(660.px)
-                .background(JellybeamTheme.SurfacePanel)
-                .drawBehind { drawLine(JellybeamTheme.Hairline, Offset.Zero, Offset(0f, size.height), 1.dp.toPx()) }
+                .background(JellybeamTheme.SurfacePanel, panelShape)
+                .border(1.dp, JellybeamTheme.GlassBorder, panelShape)
                 .focusRequester(requester)
                 .onKeyEvent { event ->
                     event.type == KeyEventType.KeyDown && when (event.key) {
@@ -97,7 +98,7 @@ internal fun ShuffleChooser(env: QvEnv, sources: List<ShuffleSource>, requester:
                 QvText(stringResource(R.string.quickview_shuffle_panel_title), archivo(32, JellybeamTheme.Panna, FontWeight.Bold), maxLines = 2)
                 QvText(stringResource(R.string.quickview_shuffle_panel_hint), archivo(22, JellybeamTheme.Panna2), maxLines = 2)
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(JellybeamTheme.Hairline))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(JellybeamTheme.GlassBorder))
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f),
@@ -106,14 +107,15 @@ internal fun ShuffleChooser(env: QvEnv, sources: List<ShuffleSource>, requester:
             ) {
                 itemsIndexed(sources, key = { _, s -> "src:${s.source.kind}:${s.source.id}" }, contentType = { _, _ -> "source" }) { i, source ->
                     val focused = i == cursor
-                    val ink = if (focused) accent.onAccent else JellybeamTheme.Panna
-                    val sub = if (focused) accent.onAccent else JellybeamTheme.Grigio
+                    val ink = if (focused) JellybeamTheme.Notte else JellybeamTheme.Panna
+                    val sub = if (focused) JellybeamTheme.Notte else JellybeamTheme.Grigio
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.px)
                             .height(72.px)
-                            .then(if (focused) Modifier.background(accent.accent, RoundedCornerShape(50)) else Modifier)
+                            .tvControlLift(focused, PILL_SHAPE)
+                            .then(if (focused) Modifier.background(JellybeamTheme.Panna, PILL_SHAPE) else Modifier)
                             .padding(horizontal = 36.px),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(18.px),
@@ -126,7 +128,7 @@ internal fun ShuffleChooser(env: QvEnv, sources: List<ShuffleSource>, requester:
             }
             Box(Modifier.padding(start = 56.px, end = 56.px, bottom = 56.px)) {
                 Column {
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(JellybeamTheme.Hairline))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(JellybeamTheme.GlassBorder))
                     QvLabel(
                         stringResource(R.string.quickview_shuffle_panel_footer).uppercaseUi(),
                         mono(20, JellybeamTheme.Grigio),

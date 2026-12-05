@@ -3,7 +3,7 @@ package tv.jellybeam.ui.library
 import androidx.compose.ui.input.key.Key
 
 /** The poster grid's column count, shared by [LibraryScreen] and [LibraryViewModel]'s read sizes. */
-internal const val GRID_COLUMNS = 8
+internal const val GRID_COLUMNS = 6
 
 /** docs/16 §4.6: rows the first read covers, about three screens of the grid's ~2.5 visible rows. */
 private const val FIRST_PAGE_ROWS = 8
@@ -17,7 +17,7 @@ object GridPaging {
     const val PAGE_SIZE = 200
 
     /** docs/16 §4.6: the first read is a few screens of rows, so first paint stays cheap. */
-    fun firstPageSize(columns: Int): Int = columns * FIRST_PAGE_ROWS
+    fun firstPageSize(columns: Int): Int = maxOf(64, columns * FIRST_PAGE_ROWS)
 
     /** docs/16 §4.6: a refresh re-reads the whole loaded prefix, never less than a first page. */
     fun refreshSize(loaded: Int, columns: Int): Int = maxOf(firstPageSize(columns), loaded)

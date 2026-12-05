@@ -65,20 +65,19 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.nav.Screen
 import tv.jellybeam.nav.screenForView
-import tv.jellybeam.ui.cards.FOCUS_RING_EXTENT
-import tv.jellybeam.ui.cards.focusRing
 import tv.jellybeam.ui.focus.LocalFocusGate
 import tv.jellybeam.ui.focus.LocalFocusSeat
 import tv.jellybeam.ui.focus.ringClearBringIntoViewSpec
@@ -86,15 +85,18 @@ import tv.jellybeam.ui.focus.requestFocusUntilSuccess
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import tv.jellybeam.ui.common.serverHostLabel
+import tv.jellybeam.ui.common.tvControlLift
 import tv.jellybeam.ui.music.CurrentDot
 import tv.jellybeam.ui.music.LocalMusicBarInset
 import tv.jellybeam.ui.music.NoteGlyph
-import tv.jellybeam.ui.music.PannaB3
 import tv.jellybeam.ui.music.rememberNowPlayingTitle
 import uniffi.jellybeam_core.AccountInfo
 import uniffi.jellybeam_core.ViewSnapshot
 
 internal val LocalHomeNavRequester = staticCompositionLocalOf<FocusRequester?> { null }
+
+/** True while [NavDrawerHost]'s top navigation bar is holding focus out of the page content. */
+internal val LocalNavHoldingContent = staticCompositionLocalOf { false }
 
 internal val DRAWER_WIDTH = 272.dp
 private val ENTRY_HEIGHT = 52.dp
@@ -107,9 +109,18 @@ private val NOW_PLAYING_EXTRA = 10.dp
 /**
  * One drawer row, resolved by the caller ([NavDrawerHost]'s `entries` builder): [onSelect] bakes
  * in navigate-vs-switch-server so the renderer never switches on the target, and [isCurrent]
- * drives the same accent dot for both a current [Screen] row and the active-account row.
+ * drives the same selected styling for both a current [Screen] row and the active-account row.
  */
-internal data class DrawerEntry(val label: String, val isCurrent: Boolean, val subline: String? = null, val pinned: Boolean = false, val onSelect: () -> Unit)
+internal data class DrawerEntry(
+    val label: String,
+    val isCurrent: Boolean,
+    val subline: String? = null,
+    val pinned: Boolean = false,
+    val kind: DrawerEntryKind = DrawerEntryKind.Destination,
+    val onSelect: () -> Unit,
+)
+
+internal enum class DrawerEntryKind { Destination, Search, Server }
 
 /** [DrawerEntry.isCurrent] for a [Screen]-targeted row; a pure function, JVM-testable without a
  * Compose runtime.
@@ -274,7 +285,7 @@ fun NavDrawerHost(
             if (discoverConfigured) {
                 add(DrawerEntry(discoverLabel, matchesCurrentScreen(Screen.Discover, currentScreen), onSelect = onOpenDiscover))
             }
-            add(DrawerEntry(searchLabel, matchesCurrentScreen(Screen.Search, currentScreen)) { onNavigate(Screen.Search) })
+            add(DrawerEntry(searchLabel, matchesCurrentScreen(Screen.Search, currentScreen), kind = DrawerEntryKind.Search) { onNavigate(Screen.Search) })
             // docs/28 §1: a plain entry to the room list; nothing about a group runs until the screen opens.
             add(DrawerEntry(togetherLabel, isCurrent = false) { onNavigate(Screen.WatchTogether(null, null)) })
             add(DrawerEntry(settingsLabel, matchesCurrentScreen(Screen.Settings, currentScreen)) { onNavigate(Screen.Settings) })
@@ -284,13 +295,13 @@ fun NavDrawerHost(
         buildList {
             accounts.forEachIndexed { index, account ->
                 add(
-                    DrawerEntry(accountDrawerLabel(account), index.toUInt() == activeAccountIndex) {
+                    DrawerEntry(accountDrawerLabel(account), index.toUInt() == activeAccountIndex, kind = DrawerEntryKind.Server) {
                         if (shouldSwitchServer(index, activeAccountIndex)) onSwitchServer(index.toUInt())
                     },
                 )
             }
-            add(DrawerEntry(addServerLabel, isCurrent = false, onSelect = onAddServer))
-            add(DrawerEntry(manageServersLabel, isCurrent = false, onSelect = onManageServers))
+            add(DrawerEntry(addServerLabel, isCurrent = false, kind = DrawerEntryKind.Server, onSelect = onAddServer))
+            add(DrawerEntry(manageServersLabel, isCurrent = false, kind = DrawerEntryKind.Server, onSelect = onManageServers))
         }
     }
     val entries = remember(navEntries, serverEntries) { navEntries + serverEntries }
@@ -370,6 +381,7 @@ fun NavDrawerHost(
             ) {
                 CompositionLocalProvider(
                     LocalHomeNavRequester provides currentRequester,
+                    LocalNavHoldingContent provides holdContent,
                     LocalDrawerFocusCoordinator provides drawerFocusCoordinator,
                     LocalDrawerLeftEdgeSuppressed provides leftEdgeSuppressed,
                 ) { content() }
@@ -383,7 +395,7 @@ fun NavDrawerHost(
             }
         } else {
             Column(frame) {
-                Navigation()
+                Navigation(Modifier.padding(top = 16.dp))
                 Page(Modifier.weight(1f))
             }
         }
@@ -494,10 +506,9 @@ fun NavDrawerHost(
 
 /**
  * The drawer panel and, closed, the [MenuSpine]: one box laid out at [DRAWER_WIDTH] whose drawn
- * width follows the open animation, so no layout changes in any state. The fill is the panel's
- * own [JellybeamTheme.SurfacePanel], 40% while closed and solid once open, and the divider a 1px
- * [JellybeamTheme.Hairline]; [isOpen] widens the strip to the full panel, fading the chevron out
- * first and the rows in last. [serverSectionStart]: index in [entries] where the Servers section begins;
+ * width follows the open animation, so no layout changes in any state. [isOpen] widens the strip
+ * to the frosted panel, fading the chevron out first and the rows in last.
+ * [serverSectionStart]: index in [entries] where the Servers section begins;
  * [DrawerSectionLabel] renders once immediately before it, without a second, separately-indexed
  * list.
  */
@@ -551,19 +562,19 @@ private fun DrawerPanel(
                 val hairline = MenuSpine.HAIRLINE.toPx().coerceAtLeast(1f)
 
                 drawRect(
-                    color = JellybeamTheme.SurfacePanel.copy(alpha = lerp(MenuSpine.CLOSED_FILL_ALPHA, 1f, p)),
+                    color = MenuSpine.Fill.copy(alpha = lerp(MenuSpine.CLOSED_FILL_ALPHA, MenuSpine.OPEN_FILL_ALPHA, p)),
                     size = Size(panelWidth, size.height),
                 )
                 clipRect(right = panelWidth) { this@drawWithContent.drawContent() }
                 drawRect(
-                    color = JellybeamTheme.Hairline,
+                    color = MenuSpine.Divider,
                     topLeft = Offset(panelWidth - hairline, 0f),
                     size = Size(hairline, size.height),
                 )
 
                 val chevronAlpha = spineChevronAlpha(p)
                 if (chevronAlpha > 0f) {
-                    // Never the accent: accent means focus everywhere else, and this can't take it.
+                    // The spine is a passive cue; only a drawer row receives focus styling.
                     val box = MenuSpine.CHEVRON_SIZE.toPx()
                     val left = (spineWidth - box) / 2f
                     val top = (size.height - box) / 2f
@@ -573,16 +584,16 @@ private fun DrawerPanel(
                     chevron.lineTo(left + box * 0.625f, top + box * 0.75f)
                     drawPath(
                         path = chevron,
-                        color = JellybeamTheme.Grigio,
+                        color = MenuSpine.Chevron,
                         alpha = chevronAlpha,
                         style = Stroke(width = MenuSpine.CHEVRON_STROKE.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                     )
                 }
             },
     ) {
-        // docs/15 §0.3: a row scrolled to the panel edge brings its whole ring into view, not just its bounds.
-        val ringExtentPx = with(LocalDensity.current) { FOCUS_RING_EXTENT.toPx() }
-        val ringClearSpec = remember(ringExtentPx) { ringClearBringIntoViewSpec(ringExtentPx) }
+        // Keep the raised edge of a focused control clear of the scroll viewport.
+        val focusClearancePx = with(LocalDensity.current) { TvDesign.ControlFocusElevation.toPx() }
+        val ringClearSpec = remember(focusClearancePx) { ringClearBringIntoViewSpec(focusClearancePx) }
         CompositionLocalProvider(LocalBringIntoViewSpec provides ringClearSpec) {
             Column(
                 modifier = Modifier
@@ -621,7 +632,7 @@ private fun DrawerPanel(
     }
 }
 
-/** Servers section header, same Grigio/12sp recipe as sign-in field labels; not focusable. */
+/** A passive section header separating destinations from server actions. */
 @Composable
 private fun DrawerSectionLabel(text: String) {
     BasicText(
@@ -633,16 +644,14 @@ private fun DrawerSectionLabel(text: String) {
             fontFamily = JellybeamTheme.Archivo,
             fontWeight = FontWeight.SemiBold,
             color = JellybeamTheme.Grigio,
-            fontSize = 12.sp,
+            fontSize = TvDesign.Caption,
         ),
     )
 }
 
 /**
- * One drawer entry row, same [focusRing]/SURFACE_RAISED recipe as `SettingsScreen`'s `RowCard`.
- * An accent dot marks the [isCurrent] entry. `enabled` ties to the drawer's open/closed state
- * since `clickable`'s `enabled` also gates focusability, so closed rows drop out of focus search.
- * A [subline] makes the docs/29 §9 G3 Now playing row: two lines and an accent note, never the dot.
+ * Focus inverts the row while the current destination or server keeps a glass fill and a dot.
+ * Disabling closed rows also keeps them out of D-pad focus search.
  */
 @Composable
 private fun DrawerRow(
@@ -655,20 +664,31 @@ private fun DrawerRow(
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val accent = LocalAccent.current
+    val shape = RoundedCornerShape(TvDesign.ControlRadius)
+    val fill = when {
+        isFocused -> JellybeamTheme.Panna
+        isCurrent -> JellybeamTheme.GlassSelected
+        else -> Color.Transparent
+    }
+    val ink = when {
+        isFocused -> JellybeamTheme.Notte
+        isCurrent -> JellybeamTheme.Panna
+        else -> JellybeamTheme.Panna2
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(if (subline != null) ENTRY_HEIGHT + NOW_PLAYING_EXTRA else ENTRY_HEIGHT)
-            .background(if (isFocused) JellybeamTheme.SurfaceRaised else Color.Transparent, RoundedCornerShape(8.dp))
-            .focusRing(isFocused, cornerRadius = 8.dp, color = accent.accentInk)
+            .tvControlLift(isFocused, shape)
+            .background(fill, shape)
+            .semantics { selected = isCurrent }
             .clickable(interactionSource = interactionSource, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        CurrentDot(color = if (isCurrent) accent.accentInk else Color.Transparent)
+        CurrentDot(color = if (isCurrent) ink else Color.Transparent)
         Column(modifier = Modifier.weight(1f)) {
             BasicText(
                 text = label,
@@ -676,9 +696,9 @@ private fun DrawerRow(
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
                     fontFamily = JellybeamTheme.Archivo,
-                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (isFocused) JellybeamTheme.Panna else JellybeamTheme.Panna2,
-                    fontSize = 16.sp,
+                    fontWeight = if (isFocused || isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                    color = ink,
+                    fontSize = TvDesign.Body,
                 ),
             )
             if (subline != null) {
@@ -686,10 +706,14 @@ private fun DrawerRow(
                     text = subline,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = PannaB3, fontSize = 11.sp),
+                    style = TextStyle(
+                        fontFamily = JellybeamTheme.Archivo,
+                        color = if (isFocused) ink.copy(alpha = .72f) else JellybeamTheme.Grigio,
+                        fontSize = TvDesign.Caption,
+                    ),
                 )
             }
         }
-        if (subline != null) Canvas(Modifier.size(14.dp)) { NoteGlyph(accent.accentInk) }
+        if (subline != null) Canvas(Modifier.size(14.dp)) { NoteGlyph(ink) }
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,18 +48,22 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.time.ZoneId
 import java.util.Date
 import kotlinx.coroutines.launch
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.i18n.AppLocale
 import tv.jellybeam.i18n.UiStrings
 import tv.jellybeam.i18n.rememberUiStrings
 import tv.jellybeam.ui.cards.SkeletonBlock
 import tv.jellybeam.ui.cards.rememberShelfBringIntoViewSpec
 import tv.jellybeam.ui.cards.rememberSkeletonPulseAlpha
+import tv.jellybeam.ui.common.Pill
+import tv.jellybeam.ui.common.PillMetrics
 import tv.jellybeam.ui.common.ShuffleGlyph
 import tv.jellybeam.ui.common.rememberMinuteClock
 import tv.jellybeam.ui.focus.FocusMemory
@@ -77,6 +82,8 @@ import tv.jellybeam.ui.focus.restoreOnRefresh
 import tv.jellybeam.ui.focus.withPlacement
 import tv.jellybeam.ui.home.common.DrawerFocusRestore
 import tv.jellybeam.ui.home.common.HomeClock
+import tv.jellybeam.ui.nav.LocalHomeNavRequester
+import tv.jellybeam.ui.nav.SearchGlyph
 import tv.jellybeam.ui.theme.JellybeamHeaderLockup
 import uniffi.jellybeam_core.Card
 import uniffi.jellybeam_core.ImageKind
@@ -90,8 +97,17 @@ import uniffi.jellybeam_core.ShuffleSourceRef
 import tv.jellybeam.ui.focus.zoneEdge
 
 internal val TOP_BAR_HEIGHT = 124.px
-internal val PAGE_MARGIN = 80.px
+private val COMPACT_TOP_BAR_HEIGHT = 56.dp
+internal val PAGE_MARGIN = TvDesign.SafeHorizontal
 private val HEADING_INSET = 150.px
+private val COMPACT_HEADING_INSET = 68.dp
+private val TOP_ACTION = PillMetrics(
+    height = 38.dp,
+    padding = 14.dp,
+    gap = 8.dp,
+    glyph = 18.dp,
+    text = TvDesign.Body,
+)
 
 // docs/32 §1.10: focus stays two closed rows (2 × 102 px) above the 54 px title-safe margin, so more content shows below it.
 private val BOTTOM_INSET = 258.px
@@ -263,6 +279,19 @@ internal fun QuickViewScreen(
     val chooserOpen = chooser != null
     val chooserRequester = remember { FocusRequester() }
     val focusGate = LocalFocusGate.current
+    val topNavigation = LocalHomeNavRequester.current
+    val hostedUnderTopNav = topNavigation != null
+    val showCompactHeader = hostedUnderTopNav && (home.hasShuffleSources || (showClock && isTop))
+    val topBarHeight = when {
+        !hostedUnderTopNav -> TOP_BAR_HEIGHT
+        showCompactHeader -> COMPACT_TOP_BAR_HEIGHT
+        else -> 0.dp
+    }
+    val headingInset = when {
+        !hostedUnderTopNav -> HEADING_INSET
+        showCompactHeader -> COMPACT_HEADING_INSET
+        else -> 12.dp
+    }
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val ready = !loading && home.ready
@@ -271,11 +300,11 @@ internal fun QuickViewScreen(
         memory = memory,
         isTop = isTop,
         ready = ready,
-        fallback = env::fallback,
+        fallback = { env.fallback() ?: topNavigation?.asFocusTarget() },
         tag = "quickview",
         modal = { if (chooserOpen) chooserRequester.asFocusTarget() else null },
     )
-    QuickViewRefreshFocus(env, isTop, ready)
+    QuickViewRefreshFocus(env, isTop, ready, topBarHeight, topNavigation)
 
     // docs/32 §1.8: the chooser is the modal target while shown; closing returns focus to Shuffle (Search when
     // Shuffle is gone, as its key is then unregistered), only while top.
@@ -287,7 +316,14 @@ internal fun QuickViewScreen(
             memory.withPlacement { requestFocusWithRetry(focusGate) { chooserRequester.requestFocus() } }
         } else if (chooserWasOpen[0]) {
             chooserWasOpen[0] = false
-            if (latestIsTop) memory.withPlacement { memory.placeByKeys(listOf(KEY_SHUFFLE, KEY_SEARCH), focusGate) }
+            if (latestIsTop) {
+                memory.withPlacement {
+                    val placed = memory.placeByKeys(listOf(KEY_SHUFFLE, KEY_SEARCH), focusGate)
+                    if (placed == null && topNavigation != null) {
+                        requestFocusWithRetry(focusGate) { topNavigation.requestFocus() }
+                    }
+                }
+            }
         }
     }
 
@@ -301,12 +337,12 @@ internal fun QuickViewScreen(
             .onPlaced { ui.viewport = it.boundsInWindow() },
     ) {
         // docs/32 §1.10: the view scrolls so the focused zone sits under the top bar.
-        CompositionLocalProvider(LocalBringIntoViewSpec provides rememberShelfBringIntoViewSpec(HEADING_INSET, endInset = BOTTOM_INSET)) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rememberShelfBringIntoViewSpec(headingInset, endInset = BOTTOM_INSET)) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scrollState)
-                    .padding(top = TOP_BAR_HEIGHT, start = PAGE_MARGIN, end = PAGE_MARGIN, bottom = 120.px),
+                    .padding(top = topBarHeight, start = PAGE_MARGIN, end = PAGE_MARGIN, bottom = TvDesign.SafeVertical * 2),
             ) {
                 if (ready) {
                     BoardZone(env)
@@ -319,7 +355,16 @@ internal fun QuickViewScreen(
         }
         // The top bar sits outside the scroller, so no bring-into-view reaches it: its focus returns the page to the top.
         // docs/32 §1.1: a covered QuickView drops its clock, so no minute timer runs while hidden.
-        TopBar(env, showClock && isTop, Modifier.onFocusChanged { if (it.hasFocus) scope.launch { scrollState.animateScrollTo(0) } })
+        if (!hostedUnderTopNav || showCompactHeader) {
+            TopBar(
+                env = env,
+                showClock = showClock && isTop,
+                hostedUnderTopNav = hostedUnderTopNav,
+                topNavigation = topNavigation,
+                height = topBarHeight,
+                modifier = Modifier.onFocusChanged { if (it.hasFocus) scope.launch { scrollState.animateScrollTo(0) } },
+            )
+        }
         if (chooser != null) ShuffleChooser(env, chooser, chooserRequester)
     }
 }
@@ -330,7 +375,13 @@ internal fun QuickViewScreen(
  * One that kept it but moved it out of view (a played row coming first) scrolls it back under the top bar.
  */
 @Composable
-private fun QuickViewRefreshFocus(env: QvEnv, isTop: Boolean, ready: Boolean) {
+private fun QuickViewRefreshFocus(
+    env: QvEnv,
+    isTop: Boolean,
+    ready: Boolean,
+    topBarHeight: Dp,
+    topNavigation: FocusRequester?,
+) {
     val focusGate = LocalFocusGate.current
     val scope = rememberCoroutineScope()
     val refreshOwner = rememberRefreshRestoreOwner(isTop)
@@ -338,7 +389,8 @@ private fun QuickViewRefreshFocus(env: QvEnv, isTop: Boolean, ready: Boolean) {
     val seat = LocalFocusSeat.current
     val latestIsTop by rememberUpdatedState(isTop)
     val latestEnv by rememberUpdatedState(env)
-    val topBarPx by rememberUpdatedState(with(LocalDensity.current) { TOP_BAR_HEIGHT.toPx() })
+    val topBarPx by rememberUpdatedState(with(LocalDensity.current) { topBarHeight.toPx() })
+    val fallback: () -> FocusTarget? = { latestEnv.fallback() ?: topNavigation?.asFocusTarget() }
     LaunchedEffect(env.home, ready) {
         if (!ready) return@LaunchedEffect
         refreshOwner.restoreOnRefresh(
@@ -351,10 +403,10 @@ private fun QuickViewRefreshFocus(env: QvEnv, isTop: Boolean, ready: Boolean) {
             keptOutOfView = {
                 quickViewKeptOutOfView(env.memory.focusedKey, { env.memory.target(it)?.boundsInWindow() }, latestEnv.ui.viewport, topBarPx)
             },
-            restore = { env.memory.restoreNow(focusGate, fallback = { latestEnv.fallback() }, tag = "quickview-refresh") },
+            restore = { env.memory.restoreNow(focusGate, fallback = fallback, tag = "quickview-refresh") },
         )
     }
-    DrawerFocusRestore(env.memory, tag = "quickview-drawer", onOpened = refreshOwner::ownershipLost, fallback = env::fallback)
+    DrawerFocusRestore(env.memory, tag = "quickview-drawer", onOpened = refreshOwner::ownershipLost, fallback = fallback)
 }
 
 /**
@@ -372,13 +424,25 @@ private fun QuickViewBack(env: QvEnv, chooserOpen: Boolean) {
 
 // ---- top bar -------------------------------------------------------------------------------
 
-/** docs/32 §1.1: a solid 124 px band; content scrolls under it. Right stops at its last button (§1.10). */
+/**
+ * docs/32 §1.1: a solid band; content scrolls under it. Right stops at its last button (§1.10).
+ * When hosted under [tv.jellybeam.ui.nav.TopNavigationBar], omits the redundant brand lockup and
+ * Search pill so only QuickView-specific controls (Shuffle + Clock) appear and D-pad Up reaches
+ * the top navigation bar.
+ */
 @Composable
-private fun TopBar(env: QvEnv, showClock: Boolean, modifier: Modifier = Modifier) {
+private fun TopBar(
+    env: QvEnv,
+    showClock: Boolean,
+    hostedUnderTopNav: Boolean,
+    topNavigation: FocusRequester?,
+    height: Dp,
+    modifier: Modifier = Modifier,
+) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(TOP_BAR_HEIGHT)
+            .height(height)
             .background(JellybeamTheme.Notte),
     ) {
         Row(
@@ -388,44 +452,57 @@ private fun TopBar(env: QvEnv, showClock: Boolean, modifier: Modifier = Modifier
                 // docs/32 §1.10: Down enters the page at its initial-focus target; the band is drawn over the
                 // scroller, where the framework's geometric search finds nothing below it.
                 .onKeyEvent { event ->
-                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown &&
-                        quickViewFallback(null, env.home).firstOrNull { it != KEY_SEARCH }?.let(env.memory::target)?.requestFocus() == true
+                    if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                    when (event.key) {
+                        Key.DirectionDown ->
+                            quickViewFallback(null, env.home).firstOrNull { it != KEY_SEARCH }?.let(env.memory::target)?.requestFocus() == true
+                        Key.DirectionUp ->
+                            topNavigation?.requestFocus() == true
+                        else -> false
+                    }
                 }
                 .zoneEdge(env.memory, stop = listOf(FocusDirection.Right)),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.px),
+            horizontalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
         ) {
-            JellybeamHeaderLockup()
+            if (!hostedUnderTopNav) JellybeamHeaderLockup()
             Spacer(Modifier.weight(1f))
-            if (env.home.hasShuffleSources) {
-                val focused by env.rememberFocused(KEY_SHUFFLE)
-                Box(Modifier.qvTarget(env, KEY_SHUFFLE, env.actions.onShuffle)) {
-                    QvPill(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
+            ) {
+                if (env.home.hasShuffleSources) {
+                    val focused by env.rememberFocused(KEY_SHUFFLE)
+                    Pill(
                         label = stringResource(R.string.music_shuffle),
                         detail = QuickViewFormatting.shuffleSourceName(env.strings, env.home.lastShuffle, env.home.lastShuffleName),
                         focused = focused,
+                        metrics = TOP_ACTION,
+                        modifier = Modifier.weight(1f, fill = false),
+                        action = Modifier.qvTarget(env, KEY_SHUFFLE, env.actions.onShuffle),
                         glyph = ShuffleGlyph,
-                        textPx = 26,
-                        padHorizontalPx = 28,
-                        weight = FontWeight.Bold,
-                        borderDp = 0.5.dp,
-                        maxWidth = 560.px,
+                        weight = FontWeight.SemiBold,
+                        maxWidth = 292.dp,
                     )
                 }
+                if (!hostedUnderTopNav) {
+                    val searchFocused by env.rememberFocused(KEY_SEARCH)
+                    Pill(
+                        label = stringResource(R.string.search_chip),
+                        focused = searchFocused,
+                        metrics = TOP_ACTION,
+                        action = Modifier.qvTarget(env, KEY_SEARCH, env.actions.onSearch),
+                        glyph = SearchGlyph,
+                        weight = FontWeight.SemiBold,
+                    )
+                }
+                if (showClock) HomeClock(Modifier.padding(start = 2.dp))
             }
-            val searchFocused by env.rememberFocused(KEY_SEARCH)
-            Box(Modifier.qvTarget(env, KEY_SEARCH, env.actions.onSearch)) {
-                QvPill(
-                    label = stringResource(R.string.search_chip),
-                    focused = searchFocused,
-                    textPx = 26,
-                    padHorizontalPx = 28,
-                    weight = FontWeight.Bold,
-                    borderDp = 0.5.dp,
-                )
-            }
-            if (showClock) HomeClock(Modifier.padding(start = 14.px))
         }
+        Box(
+            Modifier.align(Alignment.BottomCenter).padding(horizontal = PAGE_MARGIN)
+                .fillMaxWidth().height(1.dp).background(JellybeamTheme.GlassBorder),
+        )
     }
 }
 
@@ -433,13 +510,22 @@ private fun TopBar(env: QvEnv, showClock: Boolean, modifier: Modifier = Modifier
 @Composable
 private fun QuickViewSkeleton() {
     val pulse = rememberSkeletonPulseAlpha()
-    Column(Modifier.padding(top = 18.px), verticalArrangement = Arrangement.spacedBy(24.px)) {
-        SkeletonBlock(pulse, 6.px, Modifier.width(320.px).height(40.px))
+    Column(Modifier.padding(top = TvDesign.RowGap), verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap)) {
+        SkeletonBlock(pulse, 4.dp, Modifier.width(160.dp).height(21.dp))
         repeat(4) {
-            Row(horizontalArrangement = Arrangement.spacedBy(32.px), verticalAlignment = Alignment.CenterVertically) {
-                SkeletonBlock(pulse, 4.px, Modifier.width(128.px).height(72.px))
-                SkeletonBlock(pulse, 4.px, Modifier.width(500.px).height(28.px))
-                SkeletonBlock(pulse, 4.px, Modifier.width(380.px).height(10.px))
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(JellybeamTheme.GlassSurface, RoundedCornerShape(TvDesign.ControlRadius))
+                    .padding(horizontal = TvDesign.RowGap, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(TvDesign.RowItemGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SkeletonBlock(pulse, 6.dp, Modifier.width(64.dp).height(36.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SkeletonBlock(pulse, 4.dp, Modifier.width(250.dp).height(14.dp))
+                    SkeletonBlock(pulse, 4.dp, Modifier.width(135.dp).height(8.dp))
+                }
+                SkeletonBlock(pulse, 4.dp, Modifier.width(124.dp).height(5.dp))
             }
         }
     }

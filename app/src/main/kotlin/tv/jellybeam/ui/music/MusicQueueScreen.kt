@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.music
 
+import tv.jellybeam.TvDesign
 import androidx.compose.foundation.ExperimentalFoundationApi
 import tv.jellybeam.ui.common.Glyph
 import tv.jellybeam.ui.common.ShuffleGlyph
@@ -72,7 +73,6 @@ import tv.jellybeam.player.music.MusicPlaybackOwner
 import tv.jellybeam.player.music.RepeatMode
 import tv.jellybeam.player.music.TransportOp
 import tv.jellybeam.player.music.queueReorder
-import tv.jellybeam.ui.cards.focusRing
 import tv.jellybeam.ui.common.ActiveWhileTop
 import tv.jellybeam.ui.focus.FocusMemory
 import tv.jellybeam.ui.focus.FocusRestorer
@@ -205,14 +205,14 @@ private fun QueueLeftColumn(view: MusicQueueView, model: QueueScreenModel, owner
     val position = rememberShownPosition(np.itemId, np.positionMs, np.durationMs, np.isPlaying)
     val latestNow by rememberUpdatedState(now)
     Column(Modifier.padding(start = QUEUE_START, top = 42.dp).width(QUEUE_STRIP)) {
-        BasicText(stringResource(R.string.music_queue).uppercaseUi(), style = monoStyle(accent.accentInk, 11))
+        BasicText(stringResource(R.string.music_queue).uppercaseUi(), style = monoStyle(accent.accentInk, TvDesign.Caption))
         BasicText(stringResource(R.string.music_up_next), Modifier.padding(top = 4.dp), style = archivo(JellybeamTheme.Panna, 28.sp))
-        BasicText(model.countLine, Modifier.padding(top = 8.dp), maxLines = 1, style = monoStyle(JellybeamTheme.Panna2, 11))
+        BasicText(model.countLine, Modifier.padding(top = 8.dp), maxLines = 1, style = monoStyle(JellybeamTheme.Panna2, TvDesign.Caption))
         SquareArt(
             song?.let(::trackArtSource) ?: tv.jellybeam.ui.cards.ArtSource.None,
             rememberMusicImageUrl(QUEUE_ART, accountEpoch),
             song?.name.orEmpty(),
-            Modifier.padding(top = 22.dp).size(QUEUE_ART).clip(RoundedCornerShape(2.dp)),
+            Modifier.padding(top = 22.dp).size(QUEUE_ART).clip(RoundedCornerShape(TvDesign.CardRadius)),
         )
         QueueStrip(
             durationsMs = np.stripDurationsMs,
@@ -244,7 +244,7 @@ private fun QueueLeftColumn(view: MusicQueueView, model: QueueScreenModel, owner
 private fun ToggleLine(glyph: Glyph, on: Boolean, label: String, badge: String?, modifier: Modifier, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TransportButton(glyph, onClick, modifier, size = 36.dp, glyphSize = 16.dp, on = on, badge = badge)
-        BasicText(label, style = monoStyle(if (on) JellybeamTheme.Panna else JellybeamTheme.Grigio, 10))
+        BasicText(label, style = monoStyle(if (on) JellybeamTheme.Panna else JellybeamTheme.Grigio, TvDesign.Caption))
     }
 }
 
@@ -286,7 +286,7 @@ private fun QueueList(
         LazyColumn(
             state = listState,
             modifier = Modifier
-                .padding(start = LIST_START, top = 42.dp, end = 32.dp)
+                .padding(start = LIST_START, top = 30.dp, end = 32.dp)
                 .fillMaxSize()
                 .onPreviewKeyEvent { event ->
                     if (latestPicked == null) return@onPreviewKeyEvent false
@@ -304,8 +304,8 @@ private fun QueueList(
                     }
                 }
                 .focusGroup(),
-            // Android TV title-safe: a focused row's ring, drawn outside the row, still ends 27 dp above the edge.
-            contentPadding = PaddingValues(bottom = TV_SAFE_BOTTOM + RING_CLEAR_TOP),
+            // Top padding gives the first focused row lift/shadow clearance; bottom keeps focus inside Android TV title-safe.
+            contentPadding = PaddingValues(top = 12.dp, bottom = TV_SAFE_BOTTOM + RING_CLEAR_TOP),
             verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
             items(model.rows, key = { row -> rowKey(row) }, contentType = { if (it is QueueRow.Header) "header" else "row" }) { row ->
@@ -315,7 +315,7 @@ private fun QueueList(
                         Modifier.padding(start = 10.dp, top = if (row === model.rows.first()) 0.dp else 13.dp, bottom = 5.dp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = monoStyle(JellybeamTheme.Grigio, 10),
+                        style = monoStyle(JellybeamTheme.Grigio, TvDesign.Caption),
                     )
                     is QueueRow.Track -> {
                         val song = owner.card(row.entry.item)

@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.discover
 
+import tv.jellybeam.TvDesign
 import android.annotation.SuppressLint
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -55,8 +57,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -69,7 +69,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
 import tv.jellybeam.i18n.uppercaseUi
 import tv.jellybeam.ui.cards.PlaceholderTile
@@ -77,17 +76,28 @@ import tv.jellybeam.ui.cards.focusRing
 import tv.jellybeam.ui.cards.rememberHeaderPageBringIntoViewSpec
 import tv.jellybeam.ui.cards.rememberShelfBringIntoViewSpec
 import tv.jellybeam.ui.common.openTrailer
+import tv.jellybeam.ui.common.PILL_SHAPE
+import tv.jellybeam.ui.common.tvControlLift
+import tv.jellybeam.ui.common.tvLiquidGlass
+import tv.jellybeam.ui.common.tvPressTracker
+import tv.jellybeam.ui.detail.DETAIL_SHELF_FOCUS_ROOM
+import tv.jellybeam.ui.detail.DetailHeroSkeleton
 import tv.jellybeam.ui.focus.LocalFocusGate
 import tv.jellybeam.ui.focus.FocusMemory
 import tv.jellybeam.ui.focus.FocusRestorer
 import tv.jellybeam.ui.focus.asFocusTarget
 import tv.jellybeam.ui.focus.focusKey
+import tv.jellybeam.ui.focus.latestBringIntoView
 import tv.jellybeam.ui.focus.placeByKeys
 import tv.jellybeam.ui.focus.rememberFocusMemory
 import tv.jellybeam.ui.focus.withPlacement
 import tv.jellybeam.ui.music.BlocksAmbient
 import tv.jellybeam.ui.nav.LocalDrawerFocusCoordinator
+import tv.jellybeam.ui.nav.OwnDrawerLeft
 import tv.jellybeam.ui.focus.requestFocusUntilSuccess
+import tv.jellybeam.ui.theme.BackdropScrim
+import tv.jellybeam.ui.theme.DETAIL_HORIZONTAL_SCRIM_STOPS
+import tv.jellybeam.ui.theme.DETAIL_VERTICAL_SCRIM_STOPS
 import uniffi.jellybeam_core.SeerrAvailability
 import uniffi.jellybeam_core.SeerrCard
 import uniffi.jellybeam_core.SeerrMediaType
@@ -97,7 +107,7 @@ import uniffi.jellybeam_core.SeerrRootFolder
 import uniffi.jellybeam_core.SeerrSeasonStatus
 import uniffi.jellybeam_core.SeerrServiceServer
 
-private val PAGE_MARGIN = 32.dp
+private val PAGE_MARGIN = TvDesign.PageInset
 
 /** Focus-key prefixes for this screen's shelves -- baked into the key itself
  * (`"shelf:<group>/card:<seerrCardKey>"`) so Similar and Recommended, which can share a title,
@@ -307,7 +317,7 @@ fun DiscoverDetailScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(JellybeamTheme.Notte).onFocusChanged { pageHasFocus = it.hasFocus }) {
         when (page) {
-            DiscoverDetailPage.Loading -> Unit // blank Notte, same "between-screens" convention as SettingsScreen
+            DiscoverDetailPage.Loading -> DetailHeroSkeleton(Modifier.padding(horizontal = PAGE_MARGIN))
             DiscoverDetailPage.NotConfigured -> DiscoverMessage(stringResource(R.string.discover_not_configured))
             DiscoverDetailPage.Error -> DiscoverErrorMessage(state.error.orEmpty(), onRetry = viewModel::retry, retryFocusRequester = errorRetryRequester)
             DiscoverDetailPage.Content -> DiscoverDetailContent(
@@ -359,7 +369,6 @@ private fun DiscoverDetailContent(
 ) {
     val card = state.card ?: return
     val context = LocalContext.current
-    val accent = LocalAccent.current
 
     // Provided at the scrolling container itself; see [rememberHeaderPageBringIntoViewSpec].
     val pageScrollState = rememberScrollState()
@@ -369,7 +378,7 @@ private fun DiscoverDetailContent(
         androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides
             rememberHeaderPageBringIntoViewSpec(pageScrollState) { headerBottomPx },
     ) {
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(pageScrollState)) {
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(pageScrollState).latestBringIntoView(pageScrollState)) {
         // Backdrop sits behind content, not in a section above it: `matchParentSize()` fills
         // whatever height the foreground content needs so the hero fits the first viewport;
         // `heightIn(min = ...)` keeps short content from collapsing to a thin strip.
@@ -384,14 +393,14 @@ private fun DiscoverDetailContent(
             } else {
                 PlaceholderTile(name = card.title, modifier = Modifier.matchParentSize())
             }
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, JellybeamTheme.Notte))),
+            BackdropScrim(
+                modifier = Modifier.matchParentSize(),
+                horizontalStops = DETAIL_HORIZONTAL_SCRIM_STOPS,
+                verticalStops = DETAIL_VERTICAL_SCRIM_STOPS,
             )
 
             Column(
-                modifier = Modifier.padding(horizontal = PAGE_MARGIN, vertical = 20.dp),
+                modifier = Modifier.padding(horizontal = PAGE_MARGIN, vertical = TvDesign.SafeVertical),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 BasicText(
@@ -402,8 +411,8 @@ private fun DiscoverDetailContent(
                         fontFamily = JellybeamTheme.Archivo,
                         fontWeight = FontWeight.Bold,
                         color = JellybeamTheme.Panna,
-                        fontSize = 30.sp,
-                        lineHeight = 34.sp,
+                        fontSize = TvDesign.Hero,
+                        lineHeight = 40.sp,
                     ),
                 )
 
@@ -413,7 +422,11 @@ private fun DiscoverDetailContent(
                     if (state.genres.isNotEmpty()) add(state.genres.joinToString(", ") { it.name })
                 }.joinToString("  ·  ")
                 if (metaLine.isNotEmpty()) {
-                    BasicText(text = metaLine, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 14.sp))
+                    BasicText(
+                        text = metaLine,
+                        modifier = Modifier.widthIn(max = 620.dp),
+                        style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontWeight = FontWeight.Medium, fontSize = TvDesign.Body),
+                    )
                 }
 
                 if (state.criticsScore != null || state.audienceScore != null) {
@@ -421,20 +434,22 @@ private fun DiscoverDetailContent(
                         state.criticsScore?.let { stringResource(R.string.discover_score_critics, it) },
                         state.audienceScore?.let { stringResource(R.string.discover_score_audience, it) },
                     ).joinToString("  ·  ")
-                    BasicText(text = scoreLine, style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Grigio, fontSize = 12.sp))
+                    BasicText(text = scoreLine, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontWeight = FontWeight.Medium, fontSize = TvDesign.Caption))
                 }
 
                 BasicText(
                     text = card.availability.detailLabel(),
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.SemiBold, color = accent.accentInk, fontSize = 14.sp),
+                    modifier = Modifier.background(JellybeamTheme.GlassSelected, PILL_SHAPE).padding(horizontal = 12.dp, vertical = 5.dp),
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Medium, color = JellybeamTheme.Panna, fontSize = TvDesign.Caption),
                 )
 
                 card.overview?.let { overview ->
                     BasicText(
                         text = overview,
+                        modifier = Modifier.widthIn(max = 620.dp),
                         maxLines = 6,
                         overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 15.sp, lineHeight = 20.sp),
+                        style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Normal, color = JellybeamTheme.Panna, fontSize = TvDesign.Body, lineHeight = 23.sp),
                     )
                 }
 
@@ -484,8 +499,9 @@ private fun DiscoverDetailContent(
                     }
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
+                    verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
                     // The action row closes the header for [rememberHeaderPageBringIntoViewSpec].
                     modifier = Modifier.onGloballyPositioned { headerBottomPx = it.boundsInRoot().bottom + pageScrollState.value },
                 ) {
@@ -507,7 +523,7 @@ private fun DiscoverDetailContent(
                     }
                 }
                 (state.requestError ?: state.cancelError ?: state.watchlistError ?: state.error)?.let { error ->
-                    BasicText(text = error, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 13.sp))
+                    BasicText(text = error, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = TvDesign.Caption))
                 }
             }
         }
@@ -515,8 +531,8 @@ private fun DiscoverDetailContent(
         // Vertical inset only: each shelf pads its own header and row so the rows run to the
         // screen edge and scroll like Discover's browse rows, instead of clipping at the margin.
         Column(
-            modifier = Modifier.padding(vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(bottom = TvDesign.SafeVertical),
+            verticalArrangement = Arrangement.spacedBy(TvDesign.SectionGap),
         ) {
             if (state.seasons.isNotEmpty()) {
                 SeasonList(state.seasons, modifier = Modifier.padding(horizontal = PAGE_MARGIN))
@@ -560,14 +576,20 @@ private fun DiscoverDetailContent(
  * in [RequestOptionsDialog]. */
 @Composable
 private fun SeasonList(seasons: List<SeerrSeasonStatus>, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(TvDesign.ControlRadius)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         seasons.forEach { season ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().background(JellybeamTheme.GlassSurface, shape).padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                BasicText(text = season.name ?: stringResource(R.string.detail_menu_kicker_season, season.seasonNumber), style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 14.sp))
-                BasicText(text = season.availability.detailLabel(), style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 13.sp))
+                BasicText(
+                    text = season.name ?: stringResource(R.string.detail_menu_kicker_season, season.seasonNumber),
+                    modifier = Modifier.weight(1f),
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontWeight = FontWeight.Medium, fontSize = TvDesign.Body),
+                )
+                BasicText(text = season.availability.detailLabel(), style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption))
             }
         }
     }
@@ -579,7 +601,7 @@ private fun ShelfTitle(title: String) {
     BasicText(
         text = title,
         modifier = Modifier.padding(horizontal = PAGE_MARGIN),
-        style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = 16.sp),
+        style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.SemiBold, color = JellybeamTheme.Panna, fontSize = TvDesign.Section),
     )
 }
 
@@ -591,8 +613,8 @@ private fun ShelfRow(listState: LazyListState, content: LazyListScope.() -> Unit
     CompositionLocalProvider(LocalBringIntoViewSpec provides rememberShelfBringIntoViewSpec(startMargin = PAGE_MARGIN)) {
         LazyRow(
             state = listState,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(horizontal = PAGE_MARGIN),
+            horizontalArrangement = Arrangement.spacedBy(TvDesign.RowItemGap),
+            contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = DETAIL_SHELF_FOCUS_ROOM),
             content = content,
         )
     }
@@ -606,44 +628,60 @@ private fun PersonRefShelf(
     onOpenPerson: (Long) -> Unit,
     memory: FocusMemory,
 ) {
-    val accent = LocalAccent.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ShelfTitle(title)
         ShelfRow(listState) {
             itemsIndexed(people, key = { _, person -> person.personId }) { _, person ->
                 val personKey = remember(person.personId) { person.personId.toString() }
-                var isFocused by remember { mutableStateOf(false) }
+                val interactionSource = remember { MutableInteractionSource() }
+                val isFocused by interactionSource.collectIsFocusedAsState()
                 Column(
                     modifier = Modifier
                         .width(80.dp)
                         .focusKey(memory, "person:$personKey")
-                        .onFocusChanged { isFocused = it.isFocused }
-                        .clickable { onOpenPerson(person.personId) },
+                        .clickable(interactionSource = interactionSource, indication = null) { onOpenPerson(person.personId) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Box(modifier = Modifier.size(72.dp).focusRing(isFocused = isFocused, cornerRadius = 36.dp, color = accent.accentInk).clip(CircleShape).background(JellybeamTheme.SurfaceRaised)) {
-                        if (person.profileUrl != null) {
-                            AsyncImage(
-                                model = person.profileUrl,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .tvControlLift(isFocused, CircleShape)
+                            .focusRing(
+                                isFocused = isFocused,
+                                cornerRadius = 36.dp,
+                                color = TvDesign.FocusRingColor,
+                                width = TvDesign.FocusRingWidth,
+                            ),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .background(JellybeamTheme.SurfaceRaised),
+                        ) {
+                            if (person.profileUrl != null) {
+                                AsyncImage(
+                                    model = person.profileUrl,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                     }
                     BasicText(
                         text = person.name,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 12.sp),
+                        style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = TvDesign.Caption),
                     )
                     person.role?.let {
                         BasicText(
                             text = it,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 11.sp),
+                            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption),
                         )
                     }
                 }
@@ -692,9 +730,7 @@ private fun CardShelf(
     }
 }
 
-/** House pill-button recipe (fill-on-focus vocabulary shared with
- * [tv.jellybeam.ui.signin.SignInScreen]'s `SignInButton`/settings chips); `primary` spends the one
- * accent-bordered action per row when idle. `enabled = false` takes the pill out of focus;
+/** `enabled = false` takes the pill out of focus;
  * `inert` keeps it focusable but ignores Select, so a busy state never strands focus (docs/15 §4). */
 @Composable
 private fun ActionPill(
@@ -708,25 +744,25 @@ private fun ActionPill(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
-    // One accent per meaning: focused pill is the only fill, `primary` is the only accent border,
-    // `selected` is accent text on the ordinary hairline chip.
+    var pressed by remember { mutableStateOf(false) }
+    if (!isFocused && pressed) pressed = false
     val background = when {
-        !isFocused -> Color.Transparent
-        inert -> accent.accent.copy(alpha = 0.5f)
-        else -> accent.accent
+        isFocused -> JellybeamTheme.Panna
+        enabled && (primary || selected) -> JellybeamTheme.GlassSelected
+        else -> JellybeamTheme.GlassSurface
     }
     val textColor = when {
-        isFocused -> accent.onAccent
-        inert -> JellybeamTheme.Grigio
-        selected -> accent.accentInk
+        isFocused -> JellybeamTheme.Notte
+        inert || !enabled -> JellybeamTheme.Grigio
         else -> JellybeamTheme.Panna
     }
 
     Box(
         modifier = modifier
-            .background(background, RoundedCornerShape(50))
-            .then(if (!isFocused) Modifier.border(1.dp, if (primary) accent.accentInk else JellybeamTheme.Hairline, RoundedCornerShape(50)) else Modifier)
+            .let { if (enabled && !inert) it.tvPressTracker(onPressedChange = { p -> pressed = p }) else it }
+            .tvControlLift(isFocused, PILL_SHAPE, pressed = pressed)
+            .background(background, PILL_SHAPE)
+            .then(if (!isFocused) Modifier.border(1.dp, JellybeamTheme.GlassBorder, PILL_SHAPE) else Modifier)
             .clickable(interactionSource = interactionSource, indication = null, enabled = enabled, onClick = { if (!inert) onClick() })
             .padding(horizontal = 18.dp, vertical = 10.dp),
     ) {
@@ -735,7 +771,7 @@ private fun ActionPill(
             text = label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.SemiBold, color = textColor, fontSize = 14.sp),
+            style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.SemiBold, color = textColor, fontSize = TvDesign.Body),
         )
     }
 }
@@ -760,6 +796,7 @@ private fun ConfirmDialog(
     onDismiss: () -> Unit,
 ) {
     BlocksAmbient()
+    OwnDrawerLeft()
     // Seeds only while its page owns focus (top, drawer closed); the page's FocusRestorer places
     // this seed itself when the layer becomes top again (docs/15 §4).
     val focusGate = LocalFocusGate.current
@@ -770,18 +807,22 @@ private fun ConfirmDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(JellybeamTheme.Notte.copy(alpha = 0.85f))
+            .background(JellybeamTheme.Notte.copy(alpha = 0.72f))
+            .padding(horizontal = TvDesign.SafeHorizontal, vertical = TvDesign.SafeVertical)
             .focusProperties { exit = { FocusRequester.Cancel } }
             .focusGroup(),
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier = Modifier.width(560.dp).background(JellybeamTheme.Surface, RoundedCornerShape(12.dp)).padding(24.dp),
+            modifier = Modifier
+                .width(560.dp)
+                .tvLiquidGlass(cornerRadius = TvDesign.PanelRadius, tint = JellybeamTheme.Surface.copy(alpha = 0.94f))
+                .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            BasicText(text = title, style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = 22.sp))
-            BasicText(text = body, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 14.sp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            BasicText(text = title, style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = TvDesign.Title))
+            BasicText(text = body, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Body, lineHeight = 23.sp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(TvDesign.RowGap), verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap)) {
                 ActionPill(label = dismissLabel, onClick = onDismiss, inert = busy, modifier = Modifier.focusRequester(dismissRequester))
                 ActionPill(label = confirmLabel, onClick = onConfirm, inert = busy, primary = true)
             }
@@ -811,6 +852,7 @@ private fun RequestOptionsDialog(
     firstFocusRequester: FocusRequester,
 ) {
     BlocksAmbient()
+    OwnDrawerLeft()
     val options = state.requestOptions
     val isTv = state.seasons.isNotEmpty()
     // A missing season pick takes Submit out of focus; a busy state only makes it inert (docs/15 §4).
@@ -833,11 +875,13 @@ private fun RequestOptionsDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(JellybeamTheme.Notte.copy(alpha = 0.85f))
+            .background(JellybeamTheme.Notte.copy(alpha = 0.72f))
+            .padding(horizontal = TvDesign.SafeHorizontal, vertical = TvDesign.SafeVertical)
             .focusProperties { exit = { FocusRequester.Cancel } }
             .focusGroup(),
         contentAlignment = Alignment.Center,
     ) {
+        val dialogScrollState = rememberScrollState()
         Column(
             modifier = Modifier
                 .width(640.dp)
@@ -845,12 +889,13 @@ private fun RequestOptionsDialog(
                 // the dialog off screen; the FlowRow wrap below means a short dialog reserves no
                 // unused space.
                 .heightIn(max = 520.dp)
-                .background(JellybeamTheme.Surface, RoundedCornerShape(12.dp))
-                .padding(24.dp)
-                .verticalScroll(rememberScrollState()),
+                .tvLiquidGlass(cornerRadius = TvDesign.PanelRadius, tint = JellybeamTheme.Surface.copy(alpha = 0.94f))
+                .verticalScroll(dialogScrollState)
+                .latestBringIntoView(dialogScrollState)
+                .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            BasicText(text = stringResource(R.string.discover_request_dialog_title), style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = 22.sp))
+            BasicText(text = stringResource(R.string.discover_request_dialog_title), style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = TvDesign.Title))
 
             if (isTv) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -864,26 +909,12 @@ private fun RequestOptionsDialog(
                     }
                     state.seasons.forEach { season ->
                         val checked = !season.requestable || state.seasonSelection[season.seasonNumber] == true
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .let { if (season.requestable) it.seedFocusIfFirst() else it }
-                                .clickable(enabled = season.requestable) { viewModel.toggleSeason(season) }
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SeasonCheckbox(checked = checked, inert = !season.requestable)
-                            BasicText(
-                                text = season.name ?: stringResource(R.string.detail_menu_kicker_season, season.seasonNumber),
-                                modifier = Modifier,
-                                style = TextStyle(
-                                    fontFamily = JellybeamTheme.Archivo,
-                                    color = if (season.requestable) JellybeamTheme.Panna else JellybeamTheme.Grigio,
-                                    fontSize = 14.sp,
-                                ),
-                            )
-                        }
+                        RequestSeasonRow(
+                            season = season,
+                            checked = checked,
+                            modifier = if (season.requestable) Modifier.seedFocusIfFirst() else Modifier,
+                            onToggle = { viewModel.toggleSeason(season) },
+                        )
                     }
                 }
             }
@@ -927,10 +958,10 @@ private fun RequestOptionsDialog(
             }
 
             state.requestError?.let { error ->
-                BasicText(text = error, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 13.sp))
+                BasicText(text = error, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = TvDesign.Caption))
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(TvDesign.RowGap), verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap)) {
                 ActionPill(
                     label = stringResource(R.string.discover_request_dialog_cancel),
                     onClick = viewModel::dismissRequestDialog,
@@ -949,30 +980,77 @@ private fun RequestOptionsDialog(
     }
 }
 
-/** The dialog's section labels share the sheets' own kicker voice (mono, small, muted, uppercase)
- * instead of a bold body line -- the label should whisper, the chips speak. */
+/** Section labels sit above the controls without competing with the dialog title. */
 @Composable
 private fun DialogKicker(text: String) {
     BasicText(
         text = text.uppercaseUi(),
-        style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Grigio, fontSize = 11.sp),
+        style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Medium, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption),
     )
 }
 
 @Composable
-private fun SeasonCheckbox(checked: Boolean, inert: Boolean) {
-    val accent = LocalAccent.current
+private fun RequestSeasonRow(
+    season: SeerrSeasonStatus,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    onToggle: () -> Unit,
+) {
+    val interactions = remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(TvDesign.ControlRadius)
+    val fill = when {
+        focused -> JellybeamTheme.Panna
+        checked && season.requestable -> JellybeamTheme.GlassSelected
+        else -> JellybeamTheme.GlassSurface
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .tvControlLift(focused, shape)
+            .background(fill, shape)
+            .clickable(interactionSource = interactions, indication = null, enabled = season.requestable, onClick = onToggle)
+            .heightIn(min = 38.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val ink = when {
+            focused -> JellybeamTheme.Notte
+            season.requestable -> JellybeamTheme.Panna
+            else -> JellybeamTheme.Grigio
+        }
+        SeasonCheckbox(checked, focused, !season.requestable)
+        BasicText(
+            text = season.name ?: stringResource(R.string.detail_menu_kicker_season, season.seasonNumber),
+            style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Medium, color = ink, fontSize = TvDesign.Body),
+        )
+    }
+}
+
+@Composable
+private fun SeasonCheckbox(checked: Boolean, focused: Boolean, inert: Boolean) {
+    val shape = RoundedCornerShape(4.dp)
+    val stroke = when {
+        focused -> JellybeamTheme.Notte.copy(alpha = 0.55f)
+        inert -> JellybeamTheme.Hairline
+        else -> JellybeamTheme.HairlineStrong
+    }
     Box(
         modifier = Modifier
             .size(20.dp)
-            .background(if (checked) accent.accent else Color.Transparent, RoundedCornerShape(4.dp))
-            .border(1.dp, if (checked) accent.accent else JellybeamTheme.Hairline, RoundedCornerShape(4.dp)),
+            .border(1.dp, stroke, shape),
         contentAlignment = Alignment.Center,
     ) {
         if (checked) {
             BasicText(
                 text = "✓",
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = if (inert && !accent.deep) JellybeamTheme.Grigio else accent.onAccent, fontSize = 12.sp),
+                style = TextStyle(
+                    fontFamily = JellybeamTheme.Archivo,
+                    fontWeight = FontWeight.Bold,
+                    color = if (focused) JellybeamTheme.Notte else if (inert) JellybeamTheme.Grigio else JellybeamTheme.Panna,
+                    fontSize = TvDesign.Caption,
+                ),
             )
         }
     }

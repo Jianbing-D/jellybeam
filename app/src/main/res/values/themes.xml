@@ -13,7 +13,7 @@
         <item name="postSplashScreenTheme">@style/Theme.Jellybeam</item>
     </style>
 
-    <!-- PlaybackActivity only: pure black, not Notte (#14100D); the
+    <!-- PlaybackActivity only: pure black, not Notte (#0C0D10); the
          video surface's letterbox ground truth. Everything a viewer might
          see behind/around the video (window background here, the Compose
          root Box in PlaybackScreen.kt, PlayerView's own background +

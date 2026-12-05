@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.music
 
+import tv.jellybeam.TvDesign
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,8 +44,8 @@ import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
 import tv.jellybeam.ui.cards.ArtSource
-import tv.jellybeam.ui.cards.focusRing
 import tv.jellybeam.ui.common.monoStyle
+import tv.jellybeam.ui.common.tvControlLift
 
 /** docs/29 §8.1's row variants: Compact (S4) drops the LRC and heart columns. */
 internal enum class TrackRowLayout { OneLine, TwoLine, Compact }
@@ -71,10 +72,8 @@ internal data class TrackRowData(
     val isFavorite: Boolean = false,
 )
 
-private val ONE_LINE_HEIGHT = 44.dp
-private val ONE_LINE_GROWN = 62.dp
-private val TWO_LINE_HEIGHT = 52.dp
-private val PILL = RoundedCornerShape(50)
+private val TRACK_HEIGHT = 52.dp
+private val ROW_SHAPE = RoundedCornerShape(TvDesign.ControlRadius)
 
 /**
  * OK plays on release; OK held (or the Menu key) calls [onMore] instead, and the release that ends the hold is
@@ -118,7 +117,7 @@ private fun rememberHoldForMore(onClick: () -> Unit, onMore: (() -> Unit)?): Mod
 }
 
 /** docs/29 §9 A3/D1: the PLAYS column, wide enough for "12,408". */
-internal val PLAYS_WIDTH = 44.dp
+internal val PLAYS_WIDTH = 52.dp
 
 /**
  * docs/29 §8.1: a pill row that fills with accent on focus, every glyph turning onAccent. A one-line
@@ -141,21 +140,18 @@ internal fun TrackRow(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val accent = LocalAccent.current
-    var clipped by remember(data.title, data.artist, data.album) { mutableStateOf(false) }
     val twoLine = layout == TrackRowLayout.TwoLine
-    val grown = focused && clipped && !twoLine
-    val ink = if (focused) accent.onAccent else JellybeamTheme.Panna
-    val dim = if (focused) accent.onAccent else PannaB3
-    val mono = if (focused) accent.onAccent else JellybeamTheme.Grigio
-    val clipLines = if (grown) 2 else 1
-    val height = if (twoLine) TWO_LINE_HEIGHT else if (grown) ONE_LINE_GROWN else ONE_LINE_HEIGHT
+    val ink = if (focused) JellybeamTheme.Notte else JellybeamTheme.Panna
+    val dim = if (focused) JellybeamTheme.Notte else PannaB3
+    val mono = if (focused) JellybeamTheme.Notte else JellybeamTheme.Grigio
+    val clipLines = if (twoLine) 1 else 2
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
-            .focusRing(focused, cornerRadius = height / 2, color = accent.accentSheen)
-            .background(if (focused) accent.accent else Color.Transparent, PILL)
+            .height(TRACK_HEIGHT)
+            .tvControlLift(focused, ROW_SHAPE)
+            .background(if (focused) JellybeamTheme.Panna else Color.Transparent, ROW_SHAPE)
             .then(hold)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(start = 10.dp, end = 18.dp),
@@ -163,14 +159,14 @@ internal fun TrackRow(
     ) {
         Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
             if (moving) {
-                Canvas(Modifier.size(12.dp)) { MoveGlyph(if (focused) accent.onAccent else accent.accentInk) }
+                Canvas(Modifier.size(12.dp)) { MoveGlyph(if (focused) JellybeamTheme.Notte else accent.accentInk) }
             } else if (mark != CurrentMark.None) {
-                CurrentDot(color = if (focused) accent.onAccent else accent.accentInk, pulsing = mark == CurrentMark.Playing)
+                CurrentDot(color = if (focused) JellybeamTheme.Notte else accent.accentInk, pulsing = mark == CurrentMark.Playing)
             }
         }
-        data.number?.let { BasicText(it, Modifier.width(32.dp), maxLines = 1, style = monoStyle(mono, 11)) }
+        data.number?.let { BasicText(it, Modifier.width(34.dp), maxLines = 1, style = monoStyle(mono, TvDesign.Caption)) }
         data.thumb?.let {
-            SquareArt(it, imageUrl, data.title, Modifier.size(32.dp).clip(RoundedCornerShape(2.dp)))
+            SquareArt(it, imageUrl, data.title, Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)))
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -178,7 +174,6 @@ internal fun TrackRow(
                 text = data.title,
                 maxLines = clipLines,
                 overflow = TextOverflow.Ellipsis,
-                onTextLayout = { if (!grown && !twoLine && it.hasVisualOverflow) clipped = true },
                 style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Medium, color = ink, fontSize = 14.sp),
             )
             if (twoLine && data.line2 != null) {
@@ -186,58 +181,56 @@ internal fun TrackRow(
                     text = data.line2,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = dim, fontSize = 12.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = dim, fontSize = TvDesign.Caption),
                 )
             }
         }
         if (!twoLine && data.artist != null) {
             BasicText(
                 text = data.artist,
-                modifier = Modifier.padding(start = 16.dp).widthIn(min = 250.dp, max = 320.dp),
+                modifier = Modifier.padding(start = 16.dp).weight(0.65f),
                 maxLines = clipLines,
                 overflow = TextOverflow.Ellipsis,
-                onTextLayout = { if (!grown && it.hasVisualOverflow) clipped = true },
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = dim, fontSize = 13.sp),
+                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = dim, fontSize = TvDesign.Caption),
             )
         }
         if (!twoLine && data.album != null) {
             BasicText(
                 text = data.album,
-                modifier = Modifier.padding(start = 16.dp).width(180.dp),
+                modifier = Modifier.padding(start = 16.dp).weight(0.5f),
                 maxLines = clipLines,
                 overflow = TextOverflow.Ellipsis,
-                onTextLayout = { if (!grown && it.hasVisualOverflow) clipped = true },
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = dim, fontSize = 13.sp),
+                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = dim, fontSize = TvDesign.Caption),
             )
         }
         data.extra?.let {
             BasicText(
                 it,
-                Modifier.padding(start = 12.dp).widthIn(min = 40.dp, max = 110.dp),
+                Modifier.padding(start = 12.dp).widthIn(min = 44.dp, max = 116.dp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = monoStyle(mono, 10).copy(textAlign = TextAlign.End),
+                style = monoStyle(mono, 12).copy(textAlign = TextAlign.End),
             )
         }
         data.plays?.let {
-            BasicText(it, Modifier.padding(start = 12.dp).width(PLAYS_WIDTH), maxLines = 1, style = monoStyle(mono, 10).copy(textAlign = TextAlign.End))
+            BasicText(it, Modifier.padding(start = 12.dp).width(PLAYS_WIDTH), maxLines = 1, style = monoStyle(mono, 12).copy(textAlign = TextAlign.End))
         }
         if (layout != TrackRowLayout.Compact) {
-            Box(Modifier.width(38.dp), contentAlignment = Alignment.Center) {
-                if (data.hasLyrics) BasicText(stringResource(R.string.music_row_lyrics_tag), maxLines = 1, style = monoStyle(mono, 10))
+            Box(Modifier.width(42.dp), contentAlignment = Alignment.Center) {
+                if (data.hasLyrics) BasicText(stringResource(R.string.music_row_lyrics_tag), maxLines = 1, style = monoStyle(mono, 12))
             }
             Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
                 if (data.isFavorite) {
-                    val heart = if (focused) accent.onAccent else accent.accentInk
+                    val heart = if (focused) JellybeamTheme.Notte else accent.accentInk
                     Canvas(Modifier.size(12.dp)) { HeartGlyph(heart) }
                 }
             }
         }
         BasicText(
             text = data.duration,
-            modifier = Modifier.width(55.dp),
+            modifier = Modifier.width(60.dp),
             maxLines = 1,
-            style = monoStyle(if (focused) accent.onAccent else JellybeamTheme.Panna2, 11).copy(textAlign = TextAlign.End),
+            style = monoStyle(if (focused) JellybeamTheme.Notte else JellybeamTheme.Panna2, TvDesign.Caption).copy(textAlign = TextAlign.End),
         )
     }
 }

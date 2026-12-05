@@ -2,20 +2,19 @@ package tv.jellybeam.ui.library
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,7 +24,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -40,17 +38,15 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.time.ZonedDateTime
 import java.util.Date
 import kotlinx.coroutines.launch
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.i18n.rememberUiStrings
-import tv.jellybeam.ui.cards.focusRing
+import tv.jellybeam.ui.discover.TvBrowseChip
 import tv.jellybeam.ui.nav.LocalHomeNavRequester
 import tv.jellybeam.ui.focus.LocalFocusGate
 import tv.jellybeam.ui.focus.requestFocusWithRetry
@@ -70,17 +66,14 @@ internal enum class LibraryStripPanel { GENRE, YEARS, TYPE, ENDS_BY }
  */
 private enum class StripRow { SORT, FILTER, PANEL }
 
-private val STRIP_LABEL_WIDTH = 132.dp
-private val STRIP_ROW_GAP = 12.dp
-private val STRIP_CHIP_GAP = 8.dp
-private val STRIP_VERTICAL_PADDING = 16.dp
-private val STRIP_CHIP_HEIGHT = 36.dp
-private val STRIP_CHIP_HPADDING = 16.dp
+private val STRIP_LABEL_WIDTH = 96.dp
+private val STRIP_CHIP_GAP = TvDesign.RowGap
+private val STRIP_SHAPE = RoundedCornerShape(TvDesign.PanelRadius)
 
 private val SORT_FIELDS = listOf(GridSortField.NAME, GridSortField.DATE_ADDED, GridSortField.YEAR, GridSortField.RUNTIME)
 private val DECADES = listOf(Decade.D2020S, Decade.D2010S, Decade.D2000S, Decade.D1990S, Decade.D1980S, Decade.OLDER)
 
-private fun stripLabelStyle() = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Grigio, fontSize = 12.sp)
+private fun stripLabelStyle() = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption)
 
 /** docs/16 §4.3: the device's clock format, one for the Ends by chip, its panel and its summary segment. */
 @Composable
@@ -91,7 +84,7 @@ internal fun rememberClockLabel(): (Long) -> String {
 }
 
 /**
- * docs/16-library-sort-filter.md §4.2/§4.3's sort/filter strip: a SurfacePanel band with a SORT
+ * docs/16-library-sort-filter.md §4.2/§4.3's sort/filter strip: a glass panel with a SORT
  * row and a FILTER row, plus a panel row when [panel] is non-null. Down from the strip's last row
  * closes it via [onCloseStrip], like Back (see [LibraryScreen] for the origin-focus rules).
  * [activeSortChipRequester] opens the strip on the active sort chip (§4.2). [panel]/
@@ -121,8 +114,9 @@ internal fun LibrarySortStrip(
     var openerRequester by remember { mutableStateOf<FocusRequester?>(null) }
     val panelCurrentRequester = remember { FocusRequester() }
 
-    // Panel-chip index -> its FlowRow top offset (§4.3: only the last line closes the strip).
-    // Remembered per [panel] so it's cleared before the chips relay out.
+    // Chip indices to their FlowRow top offsets; only the last visual line leaves a group.
+    val sortChipTops = remember { mutableStateMapOf<Int, Float>() }
+    val filterChipTops = remember(view.id) { mutableStateMapOf<Int, Float>() }
     val panelChipTops = remember(panel) { mutableStateMapOf<Int, Float>() }
 
     val clockLabel = rememberClockLabel()
@@ -177,6 +171,7 @@ internal fun LibrarySortStrip(
             onSelect = { openerRequester = requester; onPanelChange(target) },
             focusRequester = requester,
             onFocusChange = { focused -> if (focused) { focusRow = StripRow.FILTER; focusIndex = index } },
+            onTopPositioned = { filterChipTops[index] = it },
         )
     }
 
@@ -193,13 +188,14 @@ internal fun LibrarySortStrip(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(JellybeamTheme.SurfacePanel),
+            .padding(horizontal = PAGE_MARGIN)
+            .background(JellybeamTheme.GlassSurface, STRIP_SHAPE)
+            .border(1.dp, JellybeamTheme.GlassBorder, STRIP_SHAPE),
     ) {
-        HairlineRule()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = STRIP_VERTICAL_PADDING)
+                .padding(TvDesign.RowItemGap)
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     val rowSize = when (focusRow) {
@@ -207,27 +203,25 @@ internal fun LibrarySortStrip(
                         StripRow.FILTER -> filterChipCount
                         StripRow.PANEL -> panelChipCount
                     }
+                    val chipTops = when (focusRow) {
+                        StripRow.SORT -> sortChipTops
+                        StripRow.FILTER -> filterChipTops
+                        StripRow.PANEL -> panelChipTops
+                    }
+                    val top = chipTops[focusIndex]
+                    val earlierLine = top != null && chipTops.values.any { it < top - 1f }
+                    val laterLine = top != null && chipTops.values.any { it > top + 1f }
                     when (event.key) {
                         Key.DirectionLeft -> focusIndex <= 0
                         Key.DirectionRight -> focusIndex >= rowSize - 1
-                        Key.DirectionUp -> if (focusRow == StripRow.SORT) {
+                        Key.DirectionUp -> if (focusRow == StripRow.SORT && !earlierLine) {
                             if (panel == null) topNavigation?.requestFocus()
                             true
                         } else false
                         Key.DirectionDown -> when {
-                            // SORT -> FILTER and FILTER -> an open panel are plain focus traversal.
+                            laterLine -> false
                             focusRow == StripRow.SORT -> false
                             focusRow == StripRow.FILTER && panel != null -> false
-                            focusRow == StripRow.PANEL -> {
-                                // The panel wraps (§4.3): only the FlowRow's last line closes it.
-                                val top = panelChipTops[focusIndex]
-                                if (top != null && panelChipTops.values.any { it > top + 1f }) {
-                                    false
-                                } else {
-                                    onCloseStrip()
-                                    true
-                                }
-                            }
                             else -> {
                                 onCloseStrip()
                                 true
@@ -236,13 +230,13 @@ internal fun LibrarySortStrip(
                         else -> false
                     }
                 },
-            verticalArrangement = Arrangement.spacedBy(STRIP_ROW_GAP),
+            verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
         ) {
             val strings = rememberUiStrings()
             // -- SORT row ---------------------------------------------------
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = PAGE_MARGIN), verticalAlignment = Alignment.CenterVertically) {
-                BasicText(text = stringResource(R.string.library_sort_label), modifier = Modifier.width(STRIP_LABEL_WIDTH), style = stripLabelStyle())
-                Row(horizontalArrangement = Arrangement.spacedBy(STRIP_CHIP_GAP)) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                BasicText(text = stringResource(R.string.library_sort_label), modifier = Modifier.width(STRIP_LABEL_WIDTH).padding(top = 11.dp), style = stripLabelStyle())
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(STRIP_CHIP_GAP), verticalArrangement = Arrangement.spacedBy(STRIP_CHIP_GAP)) {
                     SORT_FIELDS.forEachIndexed { index, field ->
                         val active = field == state.sort.field
                         StripChip(
@@ -251,15 +245,16 @@ internal fun LibrarySortStrip(
                             onSelect = { viewModel.setSort(field) },
                             focusRequester = if (active) activeSortChipRequester else null,
                             onFocusChange = { focused -> if (focused) { focusRow = StripRow.SORT; focusIndex = index } },
+                            onTopPositioned = { sortChipTops[index] = it },
                         )
                     }
                 }
             }
 
             // -- FILTER row ---------------------------------------------------
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = PAGE_MARGIN), verticalAlignment = Alignment.CenterVertically) {
-                BasicText(text = stringResource(R.string.library_filter_label), modifier = Modifier.width(STRIP_LABEL_WIDTH), style = stripLabelStyle())
-                Row(horizontalArrangement = Arrangement.spacedBy(STRIP_CHIP_GAP)) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                BasicText(text = stringResource(R.string.library_filter_label), modifier = Modifier.width(STRIP_LABEL_WIDTH).padding(top = 11.dp), style = stripLabelStyle())
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(STRIP_CHIP_GAP), verticalArrangement = Arrangement.spacedBy(STRIP_CHIP_GAP)) {
                     var index = 0
 
                     val watchedLabel = when (state.filters.watched) {
@@ -274,6 +269,7 @@ internal fun LibrarySortStrip(
                         active = state.filters.watched != WatchedFilter.ANY,
                         onSelect = { viewModel.cycleWatched() },
                         onFocusChange = { focused -> if (focused) { focusRow = StripRow.FILTER; focusIndex = watchedIndex } },
+                        onTopPositioned = { filterChipTops[watchedIndex] = it },
                     )
 
                     PanelChip(LibraryStripPanel.GENRE, state.filters.genre ?: stringResource(R.string.library_genre), state.filters.genre != null, index++)
@@ -313,6 +309,7 @@ internal fun LibrarySortStrip(
                             active = state.filters.status != StatusFilter.ANY,
                             onSelect = { viewModel.cycleStatus() },
                             onFocusChange = { focused -> if (focused) { focusRow = StripRow.FILTER; focusIndex = statusIndex } },
+                            onTopPositioned = { filterChipTops[statusIndex] = it },
                         )
                     }
 
@@ -322,14 +319,19 @@ internal fun LibrarySortStrip(
                         active = false,
                         onSelect = { viewModel.resetSortAndFilters() },
                         onFocusChange = { focused -> if (focused) { focusRow = StripRow.FILTER; focusIndex = resetIndex } },
+                        onTopPositioned = { filterChipTops[resetIndex] = it },
                     )
                 }
             }
 
             // -- Genre/Years/Type/Ends by panel ----------------------------------
             if (panel != null) {
-                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = PAGE_MARGIN)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(STRIP_CHIP_GAP), verticalArrangement = Arrangement.spacedBy(STRIP_CHIP_GAP)) {
+                Row(modifier = Modifier.fillMaxWidth().padding(start = STRIP_LABEL_WIDTH)) {
+                    FlowRow(
+                        modifier = Modifier.heightIn(max = 126.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(STRIP_CHIP_GAP),
+                        verticalArrangement = Arrangement.spacedBy(STRIP_CHIP_GAP),
+                    ) {
                         when (panel) {
                             LibraryStripPanel.GENRE -> PanelOptions(state.genres, state.filters.genre, { it }, viewModel::setGenre)
                             LibraryStripPanel.YEARS -> PanelOptions(DECADES, state.filters.decade, { GridSummaryFormat.decadeLabel(strings, it) }, viewModel::setDecade)
@@ -341,18 +343,9 @@ internal fun LibrarySortStrip(
                 }
             }
         }
-        HairlineRule()
     }
 }
 
-@Composable
-private fun HairlineRule() {
-    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(JellybeamTheme.Hairline))
-}
-
-/** Strip chip vocabulary (§4.2): fully rounded, Archivo SemiBold 16sp, accent/onAccent fill when
- * [active]; [focusRing] uses the sheen-on-accent rule other filled controls use.
- */
 @Composable
 private fun StripChip(
     label: String,
@@ -363,34 +356,13 @@ private fun StripChip(
     onFocusChange: (Boolean) -> Unit = {},
     onTopPositioned: ((Float) -> Unit)? = null,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
-
-    Box(
+    TvBrowseChip(
+        label = label,
+        selected = active,
+        onSelect = onSelect,
         modifier = modifier
-            .focusRing(isFocused, cornerRadius = STRIP_CHIP_HEIGHT / 2, color = if (active) accent.accentSheen else accent.accentInk)
-            .let { if (onTopPositioned != null) it.onGloballyPositioned { coords -> onTopPositioned(coords.positionInParent().y) } else it },
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .height(STRIP_CHIP_HEIGHT)
-                .let { if (active) it.background(accent.accent, RoundedCornerShape(50)) else it }
-                .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-                .onFocusChanged { onFocusChange(it.isFocused) }
-                .clickable(interactionSource = interactionSource, indication = null, onClick = onSelect)
-                .padding(horizontal = STRIP_CHIP_HPADDING),
-        ) {
-            BasicText(
-                text = label,
-                style = TextStyle(
-                    fontFamily = JellybeamTheme.Archivo,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 16.sp,
-                    color = if (active) accent.onAccent else JellybeamTheme.Panna2,
-                ),
-            )
-        }
-    }
+            .let { if (onTopPositioned != null) it.onGloballyPositioned { coords -> onTopPositioned(coords.positionInParent().y) } else it }
+            .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
+            .onFocusChanged { onFocusChange(it.isFocused) },
+    )
 }

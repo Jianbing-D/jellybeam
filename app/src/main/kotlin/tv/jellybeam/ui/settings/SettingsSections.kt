@@ -1,49 +1,46 @@
 package tv.jellybeam.ui.settings
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import tv.jellybeam.ui.focus.LocalFocusGate
-import tv.jellybeam.ui.focus.requestFocusUntilSuccess
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.diag.DiagStatus
 import tv.jellybeam.player.QuarkRangeDataSource
 import tv.jellybeam.player.pipController
 import tv.jellybeam.player.subtitleColorArgb
+import tv.jellybeam.ui.common.JellybeamTextField
+import tv.jellybeam.ui.focus.LocalFocusGate
 import tv.jellybeam.ui.focus.focusKey
+import tv.jellybeam.ui.focus.requestFocusUntilSuccess
 import tv.jellybeam.ui.music.AmbientStyle
 import tv.jellybeam.ui.music.ambientStyleFor
 import tv.jellybeam.ui.music.visualizerSupported
 import tv.jellybeam.ui.music.visualizerUnsupportedText
+import tv.jellybeam.ui.server.ServerConfirmationDialog
 import uniffi.jellybeam_core.OsdDetailSetting
 import uniffi.jellybeam_core.ResumeArt
 import uniffi.jellybeam_core.SeekPreviewSize
@@ -54,7 +51,6 @@ import uniffi.jellybeam_core.StillWatchingMode
 import uniffi.jellybeam_core.SubtitleColorPreset
 import uniffi.jellybeam_core.SubtitleModeSetting
 import uniffi.jellybeam_core.SubtitlePositionPreset
-import tv.jellybeam.ui.common.JellybeamTextField
 
 /**
  * The settings sheet's rail sections (docs/09), trimmed to what this app can
@@ -540,13 +536,13 @@ private fun percentChipLabel(fraction: Float): String =
 private fun StillWatchingGroup(state: SettingsUiState, viewModel: SettingsViewModel) {
     val settings = state.settings
     val stillWatching = settings.stillWatching
-    val dimmed = Modifier.alpha(if (settings.autoplayEnabled) 1f else SETTINGS_DISABLED_ALPHA)
+    val dimmed = !settings.autoplayEnabled
 
     PresetChipRow(
         label = stringResource(R.string.settings_still_watching_mode),
         description = stringResource(R.string.settings_desc_playback_still_watching_mode),
         key = "playback/still_watching_mode",
-        modifier = dimmed,
+        modifier = Modifier.settingsContextDimmed(dimmed),
         options = STILL_WATCHING_MODE_PRESETS,
         selected = stillWatching.mode,
         onSelect = viewModel::selectStillWatchingMode,
@@ -557,7 +553,7 @@ private fun StillWatchingGroup(state: SettingsUiState, viewModel: SettingsViewMo
             label = stringResource(R.string.settings_still_watching_episodes),
             description = stringResource(R.string.settings_desc_playback_still_watching_episodes),
             key = "playback/still_watching_episodes",
-            modifier = dimmed,
+            modifier = Modifier.settingsContextDimmed(dimmed),
             options = STILL_WATCHING_EPISODE_PRESETS,
             selected = stillWatching.episodes,
             onSelect = viewModel::selectStillWatchingEpisodes,
@@ -569,7 +565,7 @@ private fun StillWatchingGroup(state: SettingsUiState, viewModel: SettingsViewMo
             label = stringResource(R.string.settings_still_watching_hours),
             description = stringResource(R.string.settings_desc_playback_still_watching_hours),
             key = "playback/still_watching_hours",
-            modifier = dimmed,
+            modifier = Modifier.settingsContextDimmed(dimmed),
             options = STILL_WATCHING_HOUR_PRESETS,
             selected = stillWatching.hours,
             onSelect = viewModel::selectStillWatchingHours,
@@ -581,7 +577,7 @@ private fun StillWatchingGroup(state: SettingsUiState, viewModel: SettingsViewMo
             label = stringResource(R.string.settings_still_watching_timeout),
             description = stringResource(R.string.settings_desc_playback_still_watching_timeout),
             key = "playback/still_watching_timeout",
-            modifier = dimmed,
+            modifier = Modifier.settingsContextDimmed(dimmed),
             options = STILL_WATCHING_TIMEOUT_PRESETS,
             selected = stillWatching.timeoutSecs,
             onSelect = viewModel::selectStillWatchingTimeout,
@@ -593,7 +589,7 @@ private fun StillWatchingGroup(state: SettingsUiState, viewModel: SettingsViewMo
             value = stillWatching.resetOnInput,
             onToggle = viewModel::toggleStillWatchingResetOnInput,
             key = "playback/still_watching_reset_on_input",
-            modifier = dimmed,
+            modifier = Modifier.settingsContextDimmed(dimmed),
         )
     }
     if (!settings.autoplayEnabled) {
@@ -677,9 +673,9 @@ private fun subtitleColorChipLabel(color: SubtitleColorPreset): String = when (c
 @Composable
 internal fun SubtitlesSectionContent(state: SettingsUiState, viewModel: SettingsViewModel) {
     val settings = state.settings
-    val overridden = Modifier.alpha(if (settings.subtitleUseSystemStyle) SETTINGS_DISABLED_ALPHA else 1f)
+    val overridden = settings.subtitleUseSystemStyle
     // docs/09: only Subtitle mode Always reads the language; the row stays editable.
-    val languageUnused = Modifier.alpha(if (settings.language.subtitleMode == SubtitleModeSetting.ALWAYS) 1f else SETTINGS_DISABLED_ALPHA)
+    val languageUnused = settings.language.subtitleMode != SubtitleModeSetting.ALWAYS
 
     Column(verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
         PresetChipRow(
@@ -697,7 +693,7 @@ internal fun SubtitlesSectionContent(state: SettingsUiState, viewModel: Settings
             key = "subtitles/subtitle_language",
             selected = settings.language.subtitle,
             onSelect = viewModel::selectSubtitleLanguage,
-            modifier = languageUnused,
+            modifier = Modifier.settingsContextDimmed(languageUnused),
         )
         PresetChipRow(
             label = stringResource(R.string.settings_subtitle_size),
@@ -728,7 +724,7 @@ internal fun SubtitlesSectionContent(state: SettingsUiState, viewModel: Settings
             label = stringResource(R.string.settings_subtitle_color),
             description = stringResource(R.string.settings_desc_subtitles_subtitle_color),
             key = "subtitles/subtitle_color",
-            modifier = overridden,
+            modifier = Modifier.settingsContextDimmed(overridden),
             options = SUBTITLE_COLOR_PRESETS,
             selected = settings.subtitleColor,
             onSelect = viewModel::selectSubtitleColor,
@@ -741,13 +737,13 @@ internal fun SubtitlesSectionContent(state: SettingsUiState, viewModel: Settings
             value = settings.subtitleBold,
             onToggle = viewModel::toggleSubtitleBold,
             key = "subtitles/subtitle_bold",
-            modifier = overridden,
+            modifier = Modifier.settingsContextDimmed(overridden),
         )
         PresetChipRow(
             label = stringResource(R.string.settings_subtitle_background),
             description = stringResource(R.string.settings_desc_subtitles_subtitle_background),
             key = "subtitles/subtitle_background",
-            modifier = overridden,
+            modifier = Modifier.settingsContextDimmed(overridden),
             options = SUBTITLE_BACKGROUND_OPACITY_PRESETS,
             selected = settings.subtitleBackgroundOpacity,
             onSelect = viewModel::selectSubtitleBackgroundOpacity,
@@ -806,6 +802,16 @@ internal fun TroubleshootingSectionContent(state: SettingsUiState, viewModel: Se
     val settings = state.settings
     val diagStatus = state.diagStatus
     val clearEnabled = diagStatus.lines > 0 || state.crashPending
+    var confirmClear by remember { mutableStateOf(false) }
+    var returnToClear by remember { mutableStateOf(false) }
+    val clearButton = remember { FocusRequester() }
+    val gate = LocalFocusGate.current
+    LaunchedEffect(confirmClear, returnToClear) {
+        if (!confirmClear && returnToClear) {
+            requestFocusUntilSuccess(gate) { clearButton.requestFocus() }
+            returnToClear = false
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
         ToggleRow(
@@ -831,10 +837,25 @@ internal fun TroubleshootingSectionContent(state: SettingsUiState, viewModel: Se
         ActionRow(
             label = stringResource(R.string.settings_troubleshooting_clear_log),
             description = stringResource(R.string.settings_desc_troubleshooting_clear_log),
-            onClick = viewModel::clearDiagnostics,
+            onClick = { returnToClear = true; confirmClear = true },
+            modifier = Modifier.focusRequester(clearButton),
             key = "troubleshooting/clear_log",
             enabled = clearEnabled,
         )
+    }
+    if (confirmClear) {
+        val label = stringResource(R.string.settings_troubleshooting_clear_log)
+        ServerConfirmationDialog(
+            title = label,
+            confirm = label,
+            onCancel = { confirmClear = false },
+            onConfirm = {
+                if (clearEnabled) viewModel.clearDiagnostics()
+                confirmClear = false
+            },
+        ) {
+            BasicText(stringResource(R.string.settings_desc_troubleshooting_clear_log), style = settingsDescriptionStyle())
+        }
     }
 }
 
@@ -851,6 +872,9 @@ internal fun DiscoverSectionContent(
 ) {
     val state by viewModel.state.collectAsState()
     if (state.isLoading) return
+
+    // Cancel the inline disconnect confirmation with Back instead of exiting Settings.
+    BackHandler(enabled = state.disconnectConfirmVisible) { viewModel.dismissDisconnectConfirm() }
 
     // Connect, Disconnect and its confirmation each replace the control that had focus, which
     // would leave the D-pad with nothing to move; hand focus to the new layout's first chip on
@@ -890,24 +914,24 @@ internal fun DiscoverSectionContent(
 
         if (state.status.configured) {
             if (state.disconnectConfirmVisible) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap)) {
                     BasicText(
                         text = stringResource(R.string.settings_discover_disconnect_body),
-                        style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 13.sp),
+                        style = settingsDescriptionStyle(),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(TvDesign.RowGap)) {
                         SettingsChip(
                             label = stringResource(R.string.settings_discover_disconnect_cancel),
                             selected = false,
                             onSelect = viewModel::dismissDisconnectConfirm,
                             key = "discover/disconnect_cancel",
+                            focusRequester = confirmRequester,
                         )
                         SettingsChip(
                             label = stringResource(R.string.settings_discover_disconnect_confirm),
                             selected = true,
                             onSelect = { viewModel.disconnect() },
                             key = "discover/disconnect_confirm",
-                            focusRequester = confirmRequester,
                         )
                     }
                 }
@@ -970,7 +994,7 @@ internal fun DiscoverSectionContent(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
             )
             state.error?.let { error ->
-                BasicText(text = error, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 13.sp))
+                BasicText(text = error, style = settingsDescriptionStyle(JellybeamTheme.UpdateError))
             }
             SettingsChip(
                 label = stringResource(if (state.isConnecting) R.string.settings_discover_connecting else R.string.settings_discover_connect),

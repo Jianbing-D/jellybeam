@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * Single source of truth for Jellybeam's palette and type ramp on Android: no raw color literals or font
@@ -23,22 +25,22 @@ object JellybeamTheme {
     // -- Palette -----------------------------------------------------
 
     /** Background. */
-    val Notte = Color(0xFF14100D)
+    val Notte = Color(0xFF0A0B0E)
 
     /** Elevated surface, one step up from [Notte]. */
-    val Surface = Color(0xFF1D1814)
+    val Surface = Color(0xFF15171C)
 
     /** Thin dividers/borders. */
-    val Hairline = Color(0xFF322A22)
+    val Hairline = Color(0xFF42444B)
 
     /** Primary text/foreground. */
-    val Panna = Color(0xFFF7E9CE)
+    val Panna = Color(0xFFF5F6F8)
 
     /** Secondary text/foreground. */
-    val Panna2 = Color(0xFFC9C0B2)
+    val Panna2 = Color(0xFFCED1D9)
 
     /** Tertiary/muted text. */
-    val Grigio = Color(0xFF8C8478)
+    val Grigio = Color(0xFFA9AEBB)
 
     /** The default accent and the launcher's and non-base poses' fixed colour; every other site reads [LocalAccent] (docs/brand.md). */
     val Pistacchio = Color(0xFFA8CB6B)
@@ -52,10 +54,15 @@ object JellybeamTheme {
     val UpdateError = Color(0xFFEB7C64)
 
     /** One step up from [Surface] -- its own token so call sites name the role, not the value. */
-    val SurfaceRaised = Surface
+    val SurfaceRaised = Color(0xFF1E2027)
 
     /** One step above [SurfaceRaised] -- floating panels and the no-art placeholder tile. */
-    val SurfacePanel = Color(0xFF261F19)
+    val SurfacePanel = Color(0xFF272A33)
+
+    /** Translucent control surfaces; focus uses opaque [Panna] instead. */
+    val GlassSurface = Color.White.copy(alpha = 0.08f)
+    val GlassBorder = Color.White.copy(alpha = 0.12f)
+    val GlassSelected = Color.White.copy(alpha = 0.16f)
 
     /** [Panna2] at 60% opacity -- a resume card's series-name line. */
     val SeriesNameDim = Panna2.copy(alpha = 0.6f)
@@ -64,28 +71,28 @@ object JellybeamTheme {
      * Season chip tank fill and border for a partly-present season, unselected (docs/11 §12); also QuickView's
      * unwatched tick and season column (docs/32 §1.4), 2.1:1 on PANEL where [Hairline] vanishes.
      */
-    val SeasonSomeFilled = Color(0xFF5C5248)
+    val SeasonSomeFilled = Color(0xFF666973)
 
     /** Season chip's dashed outline with no episode on the server, unselected (docs/11 §12). */
-    val SeasonNoneDash = Color(0xFF5A5046)
+    val SeasonNoneDash = Color(0xFF646872)
 
     /** Season chip label with no episode on the server (docs/11 §12). */
-    val SeasonNoneLabel = Color(0xFF7A7166)
+    val SeasonNoneLabel = Color(0xFF9A9DA5)
 
     /** Lighter-than-[Hairline] border; the hero secondary button's outline. */
-    val HairlineStrong = Color(0xFF4A3E33)
+    val HairlineStrong = Color(0xFF666A74)
 
-    /** The watch-together lobby's ground and scrim colour, a step below [Notte] (docs/28 §1). */
-    val LobbyGround = Color(0xFF0B0908)
+    /** The watch-together lobby's ground and scrim colour (docs/28 §1). */
+    val LobbyGround = Notte
 
     /** The faint rule between rows of a list on [LobbyGround]. */
-    val RuleFaint = Color(0xFF241E19)
+    val RuleFaint = Color(0xFF303239)
 
-    /** [Panna] at 45% opacity -- eyebrow/label text over artwork, where [Grigio] is invisible. */
-    val PannaTertiary = Panna.copy(alpha = 0.45f)
+    /** Translucent eyebrow/label ink over a dark ground. */
+    val PannaTertiary = Panna.copy(alpha = 0.68f)
 
     /** The watch-together key-hint line on [LobbyGround], dimmer than [Grigio]. */
-    val GrigioDim = Color(0xFF6E665B)
+    val GrigioDim = Color(0xFF999DA7)
 
     // -- Type ramp -----------------------------------------------------
 
@@ -94,32 +101,14 @@ object JellybeamTheme {
         Font(R.font.bagel_fat_one_regular, FontWeight.Normal),
     )
 
-    /** Body/UI face. */
-    val Archivo = FontFamily(
-        Font(R.font.archivo_400, FontWeight.Normal),
-        Font(R.font.archivo_500, FontWeight.Medium),
-        Font(R.font.archivo_600, FontWeight.SemiBold),
-        Font(R.font.archivo_700, FontWeight.Bold),
-        Font(R.font.archivo_800, FontWeight.ExtraBold),
-    )
-
-    /** Monospace face, used for technical/diagnostic strings. */
-    val MartianMono = FontFamily(
-        Font(R.font.martian_mono_400, FontWeight.Normal),
-        Font(R.font.martian_mono_700, FontWeight.Bold),
-    )
+    /** System faces adapt to the user's language and the TV's installed glyphs. */
+    val Archivo = FontFamily.SansSerif
+    val MartianMono = FontFamily.Monospace
 
     /** Every face declared above, by [R.font] id -- [tv.jellybeam.JellybeamApp]'s IO warm-up walks
      * this list rather than duplicating the id set there. */
     val fontResourceIds: List<Int> = listOf(
         R.font.bagel_fat_one_regular,
-        R.font.archivo_400,
-        R.font.archivo_500,
-        R.font.archivo_600,
-        R.font.archivo_700,
-        R.font.archivo_800,
-        R.font.martian_mono_400,
-        R.font.martian_mono_700,
     )
 }
 
@@ -191,4 +180,32 @@ fun ProvideAccent(content: @Composable () -> Unit) {
     val settings by AppGraph.settingsStore.settings.collectAsState()
     val scheme = accentSchemeFor(settings?.accentColor)
     CompositionLocalProvider(LocalAccent provides scheme, content = content)
+}
+
+
+/** Layout uses TV density-independent units; typography respects the system font scale. */
+internal object TvDesign {
+    val SafeHorizontal = 40.dp
+    val SafeVertical = 30.dp
+    val PageInset = SafeHorizontal
+    val SectionGap = 28.dp
+    val RowItemGap = 18.dp
+    // Existing compact rows retain their spacing independently of the shelf token.
+    val RowGap = 12.dp
+    val CardRadius = 12.dp
+    val PanelRadius = 18.dp
+    val ControlRadius = 12.dp
+    val Hero = 36.sp
+    val Title = 27.sp
+    val Section = 21.sp
+    val Body = 16.sp
+    val Caption = 13.sp
+    const val FocusScale = 1.05f
+    const val ControlFocusScale = 1.03f
+    val FocusRingWidth = 2.5.dp
+    val FocusRingGap = 3.dp
+    val FocusRingColor = JellybeamTheme.Panna
+    val CardFocusElevation = 14.dp
+    val ControlFocusElevation = 8.dp
+    const val MotionMs = 180
 }

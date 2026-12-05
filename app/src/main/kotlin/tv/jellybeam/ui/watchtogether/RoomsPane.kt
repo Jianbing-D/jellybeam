@@ -1,11 +1,15 @@
 package tv.jellybeam.ui.watchtogether
 
+import tv.jellybeam.TvDesign
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +25,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -49,8 +55,10 @@ import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
 import tv.jellybeam.i18n.UiStrings
+import tv.jellybeam.ui.common.tvControlLift
 import tv.jellybeam.ui.focus.FocusMemory
 import tv.jellybeam.ui.focus.focusKey
+import tv.jellybeam.ui.focus.ringClearBringIntoViewSpec
 import uniffi.jellybeam_core.SyncPlayPhase
 import uniffi.jellybeam_core.SyncPlayRoom
 
@@ -61,9 +69,13 @@ private const val ROOMS_LOADING_SHOWN_MS = 300L
 private val ROW_BLEED = 14.dp
 private val ROW_HEIGHT = 60.dp
 
+/** Horizontal and vertical clearance around the list so [tvControlLift]'s 1.03x scale and shadow never clip. */
+private val LIST_HORIZONTAL_CLEARANCE = 16.dp
+private val LIST_VERTICAL_CLEARANCE = 10.dp
+
 /** Whole rows only, so the list never ends on a half-cut name. */
 private const val ROWS_SHOWN = 5
-private val ROW_SHAPE = RoundedCornerShape(5.dp)
+private val ROW_SHAPE = RoundedCornerShape(TvDesign.ControlRadius)
 
 internal fun roomKey(groupId: String) = "room-$groupId"
 
@@ -74,6 +86,7 @@ private data class FocusedRoom(val groupId: String, val index: Int)
  * docs/28 §1 (2a-2g): the room list. Rows are its only focus targets, so an empty list has none; while
  * [RoomsPaneView.joining] the list holds still, Up and Down do nothing and only Back acts.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun RoomsPane(view: RoomsPaneView, isTop: Boolean, strings: UiStrings, memory: FocusMemory, send: (TogetherEvent) -> Unit) {
     val state = view.rooms
@@ -84,6 +97,8 @@ internal fun RoomsPane(view: RoomsPaneView, isTop: Boolean, strings: UiStrings, 
     var inPane by remember { mutableStateOf(false) }
     var loadingShown by remember { mutableStateOf(false) }
     val latestSend by rememberUpdatedState(send)
+    val density = LocalDensity.current
+    val ringSpec = remember(density) { ringClearBringIntoViewSpec(with(density) { LIST_VERTICAL_CLEARANCE.toPx() }) }
 
     LaunchedEffect(list == RoomList.Loading) {
         loadingShown = false
@@ -126,25 +141,32 @@ internal fun RoomsPane(view: RoomsPaneView, isTop: Boolean, strings: UiStrings, 
             ?: LogLine(stringResource(R.string.wt_rooms_failed), LogTone.Alert).takeIf { list == RoomList.Failed }
         status?.let { Status(it) }
         when {
-            list == RoomList.Loading -> if (loadingShown) RuledBlock { Mono(stringResource(R.string.wt_rooms_loading), 9.sp, JellybeamTheme.Grigio) }
+            list == RoomList.Loading -> if (loadingShown) RuledBlock { Mono(stringResource(R.string.wt_rooms_loading), TvDesign.Caption, JellybeamTheme.Grigio) }
             list is RoomList.Listed && rooms.isEmpty() -> MessageBlock(stringResource(R.string.wt_rooms_empty), stringResource(R.string.wt_rooms_empty_hint))
             rooms.isNotEmpty() -> {
                 val focusedIndex = focused?.let { f -> rooms.indexOfFirst { it.groupId == f.groupId } }?.takeIf { it >= 0 }
-                LazyColumn(modifier = Modifier.requiredWidth(650.dp + ROW_BLEED * 2).heightIn(max = ROW_HEIGHT * ROWS_SHOWN)) {
-                    itemsIndexed(rooms, key = { _, room -> room.groupId }, contentType = { _, _ -> "room" }) { index, room ->
-                        RoomRow(
-                            room = room,
-                            ruled = roomRowRuled(index, focusedIndex),
-                            joining = room.groupId == joining,
-                            modifier = Modifier
-                                .focusKey(memory, roomKey(room.groupId))
-                                .onFocusChanged { if (it.isFocused) focused = FocusedRoom(room.groupId, index) },
-                        ) { if (joining == null) send(TogetherEvent.PickRoom(room.groupId, listedRoomName(room))) }
+                CompositionLocalProvider(LocalBringIntoViewSpec provides ringSpec) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .requiredWidth(650.dp + (ROW_BLEED + LIST_HORIZONTAL_CLEARANCE) * 2)
+                            .heightIn(max = ROW_HEIGHT * ROWS_SHOWN + LIST_VERTICAL_CLEARANCE * 2),
+                        contentPadding = PaddingValues(horizontal = LIST_HORIZONTAL_CLEARANCE, vertical = LIST_VERTICAL_CLEARANCE),
+                    ) {
+                        itemsIndexed(rooms, key = { _, room -> room.groupId }, contentType = { _, _ -> "room" }) { index, room ->
+                            RoomRow(
+                                room = room,
+                                ruled = roomRowRuled(index, focusedIndex),
+                                joining = room.groupId == joining,
+                                modifier = Modifier
+                                    .focusKey(memory, roomKey(room.groupId))
+                                    .onFocusChanged { if (it.isFocused) focused = FocusedRoom(room.groupId, index) },
+                            ) { if (joining == null) send(TogetherEvent.PickRoom(room.groupId, listedRoomName(room))) }
+                        }
                     }
                 }
             }
         }
-        Body(stringResource(R.string.wt_rooms_footnote), 10.5.sp, JellybeamTheme.Grigio, Modifier.widthIn(max = 450.dp))
+        Body(stringResource(R.string.wt_rooms_footnote), TvDesign.Caption, JellybeamTheme.Grigio, Modifier.widthIn(max = 450.dp))
     }
 }
 
@@ -155,7 +177,7 @@ internal fun RoomsKeyHint(view: RoomsPaneView, modifier: Modifier) {
         (view.rooms.list as? RoomList.Listed)?.rooms?.isNotEmpty() == true -> R.string.wt_rooms_keys_list
         else -> R.string.wt_rooms_keys_close
     }
-    Mono(stringResource(text), 9.sp, JellybeamTheme.GrigioDim, modifier)
+    Mono(stringResource(text), TvDesign.Caption, JellybeamTheme.GrigioDim, modifier)
 }
 
 @Composable
@@ -190,14 +212,15 @@ private fun RoomRow(room: SyncPlayRoom, ruled: Boolean, joining: Boolean, modifi
     val focused by interactionSource.collectIsFocusedAsState()
     val filled = focused || joining
     val accent = LocalAccent.current
-    val ink = accent.onAccent
+    val ink = if (focused) JellybeamTheme.Notte else JellybeamTheme.Panna
     val names = roomNames(room.participants)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(ROW_HEIGHT)
+            .tvControlLift(focused, ROW_SHAPE)
             .drawBehind { if (ruled) drawLine(JellybeamTheme.RuleFaint, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) }
-            .background(if (filled) accent.accent else Color.Transparent, ROW_SHAPE)
+            .background(if (focused) JellybeamTheme.Panna else if (joining) JellybeamTheme.SurfacePanel else Color.Transparent, ROW_SHAPE)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = ROW_BLEED),
         verticalAlignment = Alignment.CenterVertically,
@@ -220,12 +243,12 @@ private fun RoomRow(room: SyncPlayRoom, ruled: Boolean, joining: Boolean, modifi
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.width(60.dp), horizontalAlignment = Alignment.End) {
-            Mono(pluralStringResource(R.plurals.wt_room_people, room.participants.size, room.participants.size), 9.sp, if (filled) ink else JellybeamTheme.Grigio)
+            Mono(pluralStringResource(R.plurals.wt_room_people, room.participants.size, room.participants.size), TvDesign.Caption, if (filled) ink else JellybeamTheme.Grigio)
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.width(75.dp), horizontalAlignment = Alignment.End) {
             val tag = if (joining) R.string.wt_room_joining else roomTag(room.phase)
-            tag?.let { Mono(stringResource(it), 9.sp, if (filled) ink else tagColor(room.phase, accent.accentInk)) }
+            tag?.let { Mono(stringResource(it), TvDesign.Caption, if (filled) ink else tagColor(room.phase, accent.accentInk)) }
         }
     }
 }

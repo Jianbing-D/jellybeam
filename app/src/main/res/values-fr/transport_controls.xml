@@ -1,0 +1,14 @@
+<resources>
+    <string name="transport_previous">Épisode précédent</string>
+    <string name="transport_pause">Pause</string>
+    <string name="transport_play">Lecture</string>
+    <string name="transport_next">Épisode suivant</string>
+    <string name="transport_speed">Vitesse de lecture</string>
+    <string name="transport_tracks">Audio et sous-titres</string>
+    <string name="transport_chapters">Chapitres</string>
+    <string name="transport_info">Informations sur la médiathèque</string>
+    <string name="transport_stats">Statistiques de lecture</string>
+    <string name="transport_live">En direct</string>
+    <string name="transport_live_connecting">Connexion…</string>
+    <string name="transport_live_failed">Chaîne indisponible. Appuyez sur Retour pour choisir une autre chaîne.</string>
+</resources>

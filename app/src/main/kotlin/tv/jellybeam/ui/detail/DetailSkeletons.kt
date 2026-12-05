@@ -8,16 +8,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -35,6 +37,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import tv.jellybeam.JellybeamTheme
+import tv.jellybeam.TvDesign
+import tv.jellybeam.ui.cards.CARD_TITLE_LINE_HEIGHT
+import tv.jellybeam.ui.cards.POSTER_CELL_WIDTH
+import tv.jellybeam.ui.cards.CardTitleText
 import tv.jellybeam.ui.cards.SkeletonBlock
 import tv.jellybeam.ui.cards.rememberSkeletonPulseAlpha
 
@@ -46,7 +52,7 @@ import tv.jellybeam.ui.cards.rememberSkeletonPulseAlpha
 /** Content fades in over this long when it replaces a skeleton (docs/11 §Loading state). */
 private const val REGION_FADE_MS = 150
 
-private val SKELETON_BAR_RADIUS = 2.dp
+private val SKELETON_BAR_RADIUS = 4.dp
 
 /** Vertical room kept clear inside a text-line bar so a bar reads as text, not a slab. */
 private val SKELETON_BAR_INSET = 3.dp
@@ -155,12 +161,11 @@ internal fun CreditsSkeleton() {
     SkeletonBar(rememberSkeletonPulseAlpha(), CREDITS_SKELETON_WIDTH, height)
 }
 
-/** The outlined spec capsule: one line of 9sp values plus the capsule's own padding. */
+/** The media spec strip: one line plus the strip's padding. */
 @Composable
 internal fun SpecStripSkeleton(modifier: Modifier = Modifier) {
-    val lines = rememberLineHeights()
-    val height = maxOf(lines.of(SPEC_TEXT_STYLE), lines.of(SPEC_TEXT_STYLE, BOX_SEPARATOR)) + SPEC_PILL_VPAD * 2
-    SkeletonBlock(rememberSkeletonPulseAlpha(), PILL_RADIUS, modifier.size(SPEC_SKELETON_WIDTH, height))
+    val height = rememberTextLineHeight(SPEC_TEXT_STYLE) + SPEC_PILL_VPAD * 2
+    SkeletonBlock(rememberSkeletonPulseAlpha(), TvDesign.CardRadius, modifier.size(SPEC_SKELETON_WIDTH, height))
 }
 
 /** A genre chip placeholder, [width] wide and a real chip tall. */
@@ -196,7 +201,9 @@ internal fun CastRowSkeleton(showHeader: Boolean, showRole: Boolean, contentWidt
         // Cards keep their fixed 84dp under the row's bounded width; the box clips the overflow.
         Box(modifier = Modifier.fillMaxWidth().clipToBounds()) {
             Row(
-                modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true).padding(horizontal = PAGE_MARGIN),
+                modifier = Modifier
+                    .wrapContentWidth(Alignment.Start, unbounded = true)
+                    .padding(horizontal = PAGE_MARGIN, vertical = DETAIL_SHELF_FOCUS_ROOM),
                 horizontalArrangement = Arrangement.spacedBy(CAST_ROW_GAP),
             ) {
                 repeat(cards) {
@@ -227,8 +234,8 @@ internal fun UpNextSkeleton(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .width(UP_NEXT_PANEL_WIDTH)
-            .background(JellybeamTheme.Notte.copy(alpha = UP_NEXT_PANEL_FILL_ALPHA), UP_NEXT_PANEL_SHAPE)
-            .border(1.dp, JellybeamTheme.Hairline, UP_NEXT_PANEL_SHAPE)
+            .background(JellybeamTheme.GlassSurface, UP_NEXT_PANEL_SHAPE)
+            .border(1.dp, JellybeamTheme.GlassBorder, UP_NEXT_PANEL_SHAPE)
             .padding(UP_NEXT_PANEL_PADDING),
         verticalArrangement = Arrangement.spacedBy(UP_NEXT_LABEL_GAP),
     ) {
@@ -236,10 +243,11 @@ internal fun UpNextSkeleton(modifier: Modifier = Modifier) {
         Row(horizontalArrangement = Arrangement.spacedBy(UP_NEXT_THUMB_TITLE_GAP)) {
             SkeletonBlock(pulse, UP_NEXT_THUMB_RADIUS, Modifier.size(UP_NEXT_THUMB_WIDTH, UP_NEXT_THUMB_HEIGHT))
             Column(
-                modifier = Modifier.width(UP_NEXT_PANEL_WIDTH - UP_NEXT_PANEL_PADDING * 2 - UP_NEXT_THUMB_WIDTH - UP_NEXT_THUMB_TITLE_GAP),
+                modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(UP_NEXT_TITLE_META_GAP),
             ) {
-                SkeletonBlock(pulse, SKELETON_BAR_RADIUS, Modifier.fillMaxWidth().height(UP_NEXT_TITLE_HEIGHT))
+                val titleLineHeight = rememberTextLineHeight(UP_NEXT_TITLE_STYLE, "A\nA")
+                SkeletonBlock(pulse, SKELETON_BAR_RADIUS, Modifier.fillMaxWidth(0.85f).height(titleLineHeight).padding(vertical = 4.dp))
                 SkeletonLine(pulse, UP_NEXT_META_STYLE, UP_NEXT_SKELETON_META_WIDTH)
             }
         }
@@ -272,9 +280,65 @@ internal fun SeasonChipsSkeleton(modifier: Modifier = Modifier) {
 @Composable
 internal fun EpisodeShelfSkeleton(modifier: Modifier = Modifier) {
     Row(
-        modifier = modifier.padding(horizontal = PAGE_MARGIN),
+        modifier = modifier.padding(horizontal = PAGE_MARGIN, vertical = DETAIL_SHELF_FOCUS_ROOM),
         horizontalArrangement = Arrangement.spacedBy(EPISODE_SHELF_GAP),
     ) {
         repeat(4) { EpisodeGridSkeletonCard() }
+    }
+}
+
+/** Placeholder for a hero whose title itself is still loading. */
+@Composable
+internal fun DetailHeroSkeleton(modifier: Modifier = Modifier) {
+    val pulse = rememberSkeletonPulseAlpha()
+    Column(
+        modifier = modifier.heightIn(min = 280.dp).padding(vertical = TvDesign.SafeVertical),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SkeletonLine(pulse, DETAIL_TITLE_STYLE, 280.dp)
+        SkeletonLine(pulse, DETAIL_META_LINE_STYLE, 230.dp)
+        SkeletonLine(pulse, GENRE_CHIP_STYLE, 150.dp)
+        SkeletonLine(pulse, DETAIL_META_LINE_STYLE, 450.dp)
+        SkeletonLine(pulse, DETAIL_META_LINE_STYLE, 350.dp)
+        SkeletonBlock(pulse, PILL_RADIUS, Modifier.size(ACTION_BUTTON_MIN_WIDTH, ACTION_BUTTON_HEIGHT))
+    }
+}
+
+@Composable
+internal fun DetailPosterSkeletonShelf(modifier: Modifier = Modifier) {
+    val pulse = rememberSkeletonPulseAlpha()
+    val cardHeight = POSTER_CELL_WIDTH * 1.5f
+    LazyRow(
+        modifier = modifier,
+        userScrollEnabled = false,
+        contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = DETAIL_SHELF_FOCUS_ROOM),
+        horizontalArrangement = Arrangement.spacedBy(TvDesign.RowItemGap),
+    ) {
+        items(8) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SkeletonBlock(pulse, TvDesign.CardRadius, Modifier.size(POSTER_CELL_WIDTH, cardHeight))
+                CardTextSkeleton(pulse, POSTER_CELL_WIDTH, EYEBROW_STYLE, minMetaHeight = 19.dp)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CardTextSkeleton(
+    pulse: State<Float>,
+    width: Dp,
+    metaStyle: TextStyle,
+    minMetaHeight: Dp = 0.dp,
+) {
+    Column(modifier = Modifier.width(width)) {
+        Box {
+            CardTitleText(title = "", color = JellybeamTheme.Panna)
+            val titleLineHeight = with(LocalDensity.current) { CARD_TITLE_LINE_HEIGHT.toDp() }
+            Column(Modifier.padding(top = 8.dp)) {
+                SkeletonBar(pulse, width * 0.78f, titleLineHeight)
+                SkeletonBar(pulse, width * 0.50f, titleLineHeight)
+            }
+        }
+        SkeletonBar(pulse, width * 0.58f, maxOf(minMetaHeight, rememberTextLineHeight(metaStyle)))
     }
 }

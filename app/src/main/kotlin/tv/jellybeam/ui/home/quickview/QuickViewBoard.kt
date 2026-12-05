@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.home.quickview
 
+import tv.jellybeam.TvDesign
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -190,7 +191,7 @@ private fun ClosedRowLine(row: BoardRow, env: QvEnv) {
 @Composable
 private fun OpenRowPanel(row: BoardRow, button: Int, focused: Boolean, env: QvEnv) {
     val strings = env.strings
-    val panel = RoundedCornerShape(14.px)
+    val panel = RoundedCornerShape(TvDesign.PanelRadius)
     val caret = row.buttons.getOrNull(button)
     val frame = frameOf(row.kind)
     Box(
@@ -210,7 +211,7 @@ private fun OpenRowPanel(row: BoardRow, button: Int, focused: Boolean, env: QvEn
         Column(Modifier.offset(MAP_X.px, (frame.stripTop - CARET_AREA).px).width(STRIP_WIDTH.px), verticalArrangement = Arrangement.spacedBy(8.px)) {
             EpisodeMapBar(row.map, barHeight = 22.px, caretTick = row.episodeTick(caret), markTick = null, caretRoom = true, modifier = Modifier.fillMaxWidth())
             val episode = caret?.action?.let(row::itemOf)?.indexNumber ?: row.item.indexNumber
-            QvText(mapCaption(env, row, episode, toWatch = true), mono(24, JellybeamTheme.Panna2).copy(lineHeight = 28.pxSp), Modifier.fillMaxWidth())
+            QvText(mapCaption(env, row, episode, toWatch = true), mono(24, JellybeamTheme.Panna2).copy(lineHeight = 32.pxSp), Modifier.fillMaxWidth())
         }
         Row(Modifier.offset((frame.titleX - 12).px, frame.buttonsY.px), horizontalArrangement = Arrangement.spacedBy(16.px), verticalAlignment = Alignment.CenterVertically) {
             row.buttons.forEachIndexed { j, b ->
@@ -281,7 +282,7 @@ private fun RowPoster(row: BoardRow, env: QvEnv, widthPx: Int, modifier: Modifie
         blurhash = row.item.blurhash.takeIf { row.kind == RowKind.MOVIE },
         widthPx = widthPx,
         imageUrl = env.imageUrl,
-        modifier = modifier.width(widthPx.px).height((widthPx * 3 / 2).px).clip(RoundedCornerShape(6.px)),
+        modifier = modifier.width(widthPx.px).height((widthPx * 3 / 2).px).clip(RoundedCornerShape(TvDesign.CardRadius)),
         titleWhenEmpty = true,
     )
 }
@@ -417,7 +418,7 @@ private fun SeasonMapBlock(map: SeasonMap, strings: UiStrings) {
             QuickViewFormatting.scorePercent(map),
             archivo(58, JellybeamTheme.Panna, FontWeight.ExtraBold).copy(letterSpacing = (-0.03).em, lineHeight = 52.pxSp),
         )
-        QvText(QuickViewFormatting.scoreEpisodes(strings, map), mono(20, JellybeamTheme.Panna2).copy(lineHeight = 21.pxSp), maxLines = 2)
+        QvText(QuickViewFormatting.scoreEpisodes(strings, map), mono(20, JellybeamTheme.Panna2).copy(lineHeight = 32.pxSp), maxLines = 2)
     }
     if (current < 0) return
     SeasonColumns(map.columns, map.longestSeason, accent, Modifier.offset(COLUMNS_X.px, 22.px).width(COLUMNS_WIDTH.px).height(100.px))

@@ -8,12 +8,26 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import tv.jellybeam.JellybeamTheme
 
-/** Archivo at [size], the house -0.01em tracking unless [letterSpacing] says otherwise; [weight] defaults to bold. */
+/** System sans at [size] with comfortable leading; [weight] defaults to bold. */
 internal fun archivo(color: Color, size: TextUnit, weight: FontWeight = FontWeight.Bold, letterSpacing: TextUnit = (-0.01).em) =
-    TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = weight, color = color, fontSize = size, letterSpacing = letterSpacing)
+    TextStyle(
+        fontFamily = JellybeamTheme.Archivo,
+        fontWeight = weight,
+        color = color,
+        fontSize = size,
+        letterSpacing = letterSpacing,
+        lineHeight = 1.28.em,
+    )
 
-/** Martian Mono at [size], the house -0.02em tracking. */
+/** System mono for times and technical labels, where fixed-width digits keep values steady. */
 internal fun monoStyle(color: Color, size: TextUnit, weight: FontWeight = FontWeight.Normal) =
-    TextStyle(fontFamily = JellybeamTheme.MartianMono, fontWeight = weight, color = color, fontSize = size, letterSpacing = (-0.02).em)
+    TextStyle(
+        fontFamily = JellybeamTheme.MartianMono,
+        fontWeight = weight,
+        color = color,
+        fontSize = size,
+        letterSpacing = (-0.02).em,
+        lineHeight = 1.25.em,
+    )
 
 internal fun monoStyle(color: Color, sizeSp: Int, weight: FontWeight = FontWeight.Normal) = monoStyle(color, sizeSp.sp, weight)

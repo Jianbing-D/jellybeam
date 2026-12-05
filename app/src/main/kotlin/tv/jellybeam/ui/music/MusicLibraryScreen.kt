@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -62,15 +63,18 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.i18n.rememberUiStrings
 import tv.jellybeam.player.music.MusicSource
 import tv.jellybeam.ui.cards.ArtSource
 import tv.jellybeam.ui.cards.focusRing
 import tv.jellybeam.ui.common.ActiveWhileTop
+import tv.jellybeam.ui.common.Pill
+import tv.jellybeam.ui.common.PillMetrics
 import tv.jellybeam.ui.common.archivo
 import tv.jellybeam.ui.common.monoStyle
+import tv.jellybeam.ui.common.tvControlLift
 import tv.jellybeam.ui.focus.FocusMemory
 import tv.jellybeam.ui.focus.FocusRestorer
 import tv.jellybeam.ui.focus.LocalFocusGate
@@ -170,7 +174,7 @@ internal fun MusicLibraryScreen(
             .background(JellybeamTheme.Notte)
             .onFocusChanged { screenHasFocus = it.hasFocus },
     ) {
-        Column(Modifier.fillMaxSize().padding(start = MUSIC_PAGE_START, top = 20.dp)) {
+        Column(Modifier.fillMaxSize().padding(start = MUSIC_PAGE_START, top = TvDesign.SafeVertical)) {
             BasicText(stringResource(R.string.music_title), style = archivo(JellybeamTheme.Panna, 28.sp))
             Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -225,7 +229,7 @@ internal fun MusicLibraryScreen(
                                 onMore = { card -> menuModel.open(MusicMenuTarget(card, MusicMenuKind.Song), itemKey(card.id)) },
                                 onFocused = { id ->
                                     focusedId = id
-                                    if (items is TabItems.Albums) viewModel.albumFocused(id)
+                                    if (id != null && items is TabItems.Albums) viewModel.albumFocused(id)
                                 },
                             )
                         }
@@ -234,7 +238,7 @@ internal fun MusicLibraryScreen(
             }
         }
         val facts = focusedFacts(state, focusedId, strings)
-        if (facts != null) FactsBlock(facts, Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = MUSIC_PAGE_START))
+        if (facts != null) FactsBlock(facts, Modifier.align(Alignment.TopEnd).padding(top = TvDesign.SafeVertical, end = MUSIC_PAGE_START))
         val rail = remember(state.groups, strings) {
             IndexRailModel.build(strings, GridSort(GridSortField.NAME, descending = false), state.groups, LocalDate.now())
         }
@@ -310,7 +314,7 @@ private fun TabContent(
     nav: MusicNav,
     onNewPlaylist: () -> Unit,
     onMore: (Card) -> Unit,
-    onFocused: (String) -> Unit,
+    onFocused: (String?) -> Unit,
 ) {
     when (items) {
         is TabItems.Albums -> SquareGrid(gridState) {
@@ -333,7 +337,7 @@ private fun TabContent(
                     art = ArtSource.None,
                     imageUrl = imageUrl,
                     onClick = onNewPlaylist,
-                    modifier = Modifier.focusKey(memory, itemKey(NEW_PLAYLIST_ID)),
+                    modifier = Modifier.focusKey(memory, itemKey(NEW_PLAYLIST_ID)).onFocusChanged { if (it.hasFocus) onFocused(null) },
                 )
             }
             itemsIndexed(items.cards, key = { _, c -> c.id }, contentType = { _, _ -> "playlist" }) { _, card ->
@@ -425,26 +429,32 @@ private fun SquareGrid(state: LazyGridState, content: androidx.compose.foundatio
     )
 }
 
-/** docs/29 §9 A: tab pills switch on OK; selected is SurfacePanel with a hairline, focus is the ring alone. */
+/** docs/29 §9 A: tab pills switch on OK; delegates to shared tvOS [Pill]. */
 @Composable
 internal fun MusicTabPill(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, small: Boolean = false) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(50)
-    val height = if (small) 22.dp else 28.dp
-    val base = modifier
-        .height(height)
-        .focusRing(focused, cornerRadius = height / 2, color = LocalAccent.current.accentSheen)
-    val look = if (selected) base.background(JellybeamTheme.SurfacePanel, shape).border(Dp.Hairline, JellybeamTheme.Hairline, shape) else base
-    Box(look.clickable(interactionSource = interaction, indication = null, onClick = onClick).padding(horizontal = if (small) 10.dp else 14.dp), contentAlignment = Alignment.Center) {
-        BasicText(label, maxLines = 1, style = archivo(if (selected) JellybeamTheme.Panna else PannaB3, if (small) 11.sp else 13.sp, FontWeight.SemiBold))
-    }
+    val metrics = PillMetrics(
+        height = if (small) 28.dp else 32.dp,
+        padding = if (small) 12.dp else 14.dp,
+        gap = 0.dp,
+        glyph = 0.dp,
+        text = if (small) TvDesign.Caption else 14.sp,
+    )
+    Pill(
+        label = label,
+        focused = focused,
+        selected = selected,
+        metrics = metrics,
+        modifier = modifier,
+        action = Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick),
+    )
 }
 
 @Composable
 private fun ArtistScopeToggle(scope: ArtistScope, onSelect: (ArtistScope) -> Unit, memory: FocusMemory) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        MonoLine(stringResource(R.string.music_show), JellybeamTheme.Grigio, sizeSp = 9, modifier = Modifier.padding(end = 3.dp))
+        MonoLine(stringResource(R.string.music_show), JellybeamTheme.Grigio, sizeSp = 13, modifier = Modifier.padding(end = 3.dp))
         MusicTabPill(
             stringResource(R.string.music_album_artists),
             selected = scope == ArtistScope.ALBUM_ARTISTS,
@@ -466,15 +476,15 @@ private fun ArtistScopeToggle(scope: ArtistScope, onSelect: (ArtistScope) -> Uni
 @Composable
 private fun SongColumnHeader() {
     Row(
-        Modifier.fillMaxWidth().height(18.dp).padding(start = 30.dp, end = 18.dp),
+        Modifier.fillMaxWidth().height(22.dp).padding(start = 30.dp, end = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MonoLine(stringResource(R.string.music_col_title), JellybeamTheme.Grigio, 9, Modifier.weight(1f))
-        MonoLine(stringResource(R.string.music_col_artist), JellybeamTheme.Grigio, 9, Modifier.padding(start = 16.dp).width(250.dp))
-        MonoLine(stringResource(R.string.music_col_album), JellybeamTheme.Grigio, 9, Modifier.padding(start = 16.dp).width(180.dp))
-        MonoLine(stringResource(R.string.music_col_plays), JellybeamTheme.Grigio, 9, Modifier.padding(start = 12.dp).width(PLAYS_WIDTH))
-        Spacer(Modifier.width(66.dp))
-        MonoLine(stringResource(R.string.music_col_time), JellybeamTheme.Grigio, 9, Modifier.width(55.dp))
+        MonoLine(stringResource(R.string.music_col_title), JellybeamTheme.Grigio, 13, Modifier.weight(1f))
+        MonoLine(stringResource(R.string.music_col_artist), JellybeamTheme.Grigio, 13, Modifier.weight(.65f).padding(start = 16.dp))
+        MonoLine(stringResource(R.string.music_col_album), JellybeamTheme.Grigio, 13, Modifier.weight(.5f).padding(start = 16.dp))
+        MonoLine(stringResource(R.string.music_col_plays), JellybeamTheme.Grigio, 13, Modifier.padding(start = 12.dp).width(PLAYS_WIDTH))
+        Spacer(Modifier.width(70.dp))
+        MonoLine(stringResource(R.string.music_col_time), JellybeamTheme.Grigio, 13, Modifier.width(60.dp))
     }
     Box(Modifier.fillMaxWidth().height(Dp.Hairline).background(JellybeamTheme.Hairline))
 }
@@ -484,12 +494,15 @@ private fun SongColumnHeader() {
 private fun GenreTileView(tile: GenreTile, strings: tv.jellybeam.i18n.UiStrings, imageUrl: MusicImageUrl, onClick: () -> Unit, modifier: Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(TvDesign.CardRadius)
     Row(
         modifier
             .height(96.dp)
-            .focusRing(focused, cornerRadius = 8.dp, color = LocalAccent.current.accentSheen)
-            .background(JellybeamTheme.Surface, shape)
+            .tvControlLift(focused, shape)
+            .focusRing(focused, cornerRadius = TvDesign.CardRadius, color = TvDesign.FocusRingColor, width = TvDesign.FocusRingWidth, gap = TvDesign.FocusRingGap)
+            .background(JellybeamTheme.SurfaceRaised, shape)
+            .background(JellybeamTheme.GlassSurface, shape)
+            .border(1.dp, JellybeamTheme.GlassBorder, shape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -501,9 +514,9 @@ private fun GenreTileView(tile: GenreTile, strings: tv.jellybeam.i18n.UiStrings,
                 strings.plural(R.plurals.music_count_albums, tile.albumCount.toInt(), tile.albumCount.toString()),
                 strings.plural(R.plurals.music_count_songs, tile.songCount.toInt(), tile.songCount.toString()),
             ).joinToString(" │ ")
-            MonoLine(counts, JellybeamTheme.Grigio, 10)
+            MonoLine(counts, JellybeamTheme.Grigio, 13)
         }
-        SquareArt(tile.art, imageUrl, tile.name, Modifier.size(80.dp))
+        SquareArt(tile.art, imageUrl, tile.name, Modifier.size(80.dp).clip(RoundedCornerShape(8.dp)))
     }
 }
 
@@ -513,28 +526,28 @@ private fun FactsBlock(facts: FocusedFacts, modifier: Modifier) {
     Column(modifier.widthIn(max = 380.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BasicText(facts.title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = archivo(JellybeamTheme.Panna, 17.sp))
-            facts.subline?.let { BasicText(it, Modifier.widthIn(max = 180.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = archivo(PannaB3, 13.sp, FontWeight.Normal)) }
+            facts.subline?.let { BasicText(it, Modifier.widthIn(max = 180.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = archivo(PannaB3, TvDesign.Caption, FontWeight.Normal)) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             facts.facts.forEach { fact ->
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    BasicText(fact.label, maxLines = 1, style = monoStyle(JellybeamTheme.Grigio, 9))
-                    BasicText(fact.value, maxLines = 1, style = archivo(JellybeamTheme.Panna, 13.sp, FontWeight.SemiBold))
+                    BasicText(fact.label, maxLines = 1, style = monoStyle(JellybeamTheme.Grigio, TvDesign.Caption))
+                    BasicText(fact.value, maxLines = 1, style = archivo(JellybeamTheme.Panna, TvDesign.Caption, FontWeight.SemiBold))
                 }
             }
         }
     }
 }
 
-/** docs/29 §10 S1: the selected tab's final geometry in SURFACE blocks. */
+/** docs/29 §10 S1: the selected tab's final geometry in pulsing blocks. */
 @Composable
 private fun TabSkeleton(tab: MusicTab?) {
     when (tab) {
         MusicTab.Songs -> Column(Modifier.width(GRID_WIDTH).padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            repeat(skeletonRowCount(null)) { Row(Modifier.height(44.dp).padding(start = 30.dp), verticalAlignment = Alignment.CenterVertically) { MusicSkeleton(260.dp, 14.dp) } }
+            repeat(skeletonRowCount(null)) { Row(Modifier.height(44.dp).padding(start = 30.dp), verticalAlignment = Alignment.CenterVertically) { MusicSkeleton(260.dp, 14.dp, radius = 6.dp) } }
         }
         MusicTab.Genres -> Row(horizontalArrangement = Arrangement.spacedBy(19.dp)) {
-            repeat(GENRE_COLUMNS) { MusicSkeleton(270.dp, 96.dp, radius = 8.dp) }
+            repeat(GENRE_COLUMNS) { MusicSkeleton(270.dp, 96.dp, radius = TvDesign.CardRadius) }
         }
         MusicTab.Artists -> Row(Modifier.width(GRID_WIDTH), horizontalArrangement = Arrangement.SpaceBetween) {
             repeat(GRID_COLUMNS) { MusicSkeleton(ARTIST_CIRCLE, ARTIST_CIRCLE, radius = ARTIST_CIRCLE / 2) }

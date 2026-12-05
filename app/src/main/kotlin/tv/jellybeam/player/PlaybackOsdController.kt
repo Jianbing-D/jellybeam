@@ -11,8 +11,10 @@ fun interface Clock {
     }
 }
 
+internal const val TRANSPORT_IDLE_MS = 4_000L
+
 /**
- * State machine for the player OSD's visibility (docs/12 §9: auto-hide after 5s idle while
+ * State machine for the player OSD's visibility (docs/12 §9: auto-hide after 4s idle while
  * playing). No Android/Compose dependency; [tv.jellybeam.player.PlaybackScreen] drives it from key
  * events and a periodic [tick].
  *
@@ -26,7 +28,7 @@ class PlaybackOsdController(
     /** docs/12 §9's idle window; [PlaybackScreen]'s own pinned-list extension covers the rest of
      * §9's "never auto-hide" cases.
      */
-    private val idleTimeoutMs: Long = 5_000L,
+    private val idleTimeoutMs: Long = TRANSPORT_IDLE_MS,
 ) {
     var isVisible: Boolean = true
         private set

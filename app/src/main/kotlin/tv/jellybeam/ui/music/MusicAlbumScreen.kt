@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.music
 
+import tv.jellybeam.TvDesign
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -64,10 +65,11 @@ import tv.jellybeam.R
 import tv.jellybeam.i18n.rememberUiStrings
 import tv.jellybeam.i18n.uppercaseUi
 import tv.jellybeam.player.music.MusicSource
-import tv.jellybeam.ui.cards.focusRing
 import tv.jellybeam.ui.common.ActiveWhileTop
+import tv.jellybeam.ui.common.PILL_SHAPE
 import tv.jellybeam.ui.common.archivo
 import tv.jellybeam.ui.common.monoStyle
+import tv.jellybeam.ui.common.tvControlLift
 import tv.jellybeam.ui.focus.FocusMemory
 import tv.jellybeam.ui.focus.FocusRestorer
 import tv.jellybeam.ui.focus.LocalFocusGate
@@ -130,7 +132,7 @@ internal fun MusicAlbumScreen(
         load = state.load,
         onRetry = viewModel::retry,
         memory = memory,
-        cover = { if (album != null) SquareArt(albumArt(album), rememberMusicImageUrl(COVER), album.name, Modifier.size(COVER).clip(RoundedCornerShape(2.dp))) },
+        cover = { if (album != null) SquareArt(albumArt(album), rememberMusicImageUrl(COVER), album.name, Modifier.size(COVER).clip(RoundedCornerShape(TvDesign.CardRadius))) },
         underCover = {
             state.specLine?.let { HairlineChip(it, mono = true) }
             state.genre?.let { HairlineChip(it, mono = false) }
@@ -265,7 +267,7 @@ internal fun MusicPlaylistScreen(
         load = state.load,
         onRetry = viewModel::retry,
         memory = memory,
-        cover = { SquareArt(albumArt(playlist), rememberMusicImageUrl(COVER), playlist.name, Modifier.size(COVER).clip(RoundedCornerShape(2.dp))) },
+        cover = { SquareArt(albumArt(playlist), rememberMusicImageUrl(COVER), playlist.name, Modifier.size(COVER).clip(RoundedCornerShape(TvDesign.CardRadius))) },
         underCover = {},
         eyebrow = stringResource(R.string.music_eyebrow_playlist),
         title = playlist.name,
@@ -379,13 +381,13 @@ private fun ReorderBanner(failed: String?) {
     val accent = LocalAccent.current
     Row(Modifier.height(36.dp), verticalAlignment = Alignment.CenterVertically) {
         if (failed != null) {
-            BasicText(stringResource(R.string.music_reorder_failed).uppercaseUi(), style = monoStyle(accent.accentInk, 11))
-            BasicText(" $failed", maxLines = 1, overflow = TextOverflow.Ellipsis, style = archivo(JellybeamTheme.Panna2, 13.sp, FontWeight.Medium))
+            BasicText(stringResource(R.string.music_reorder_failed).uppercaseUi(), style = monoStyle(accent.accentInk, TvDesign.Caption))
+            BasicText(" $failed", maxLines = 1, overflow = TextOverflow.Ellipsis, style = archivo(JellybeamTheme.Panna2, TvDesign.Caption, FontWeight.Medium))
             return@Row
         }
-        BasicText(stringResource(R.string.music_reordering).uppercaseUi(), style = monoStyle(accent.accentInk, 11))
-        BasicText("│", Modifier.padding(horizontal = 14.dp), style = monoStyle(JellybeamTheme.Hairline, 11))
-        BasicText(stringResource(R.string.music_reorder_keys).uppercaseUi(), maxLines = 1, style = monoStyle(JellybeamTheme.Panna2, 11))
+        BasicText(stringResource(R.string.music_reordering).uppercaseUi(), style = monoStyle(accent.accentInk, TvDesign.Caption))
+        BasicText("│", Modifier.padding(horizontal = 14.dp), style = monoStyle(JellybeamTheme.Hairline, TvDesign.Caption))
+        BasicText(stringResource(R.string.music_reorder_keys).uppercaseUi(), maxLines = 1, style = monoStyle(JellybeamTheme.Panna2, TvDesign.Caption))
     }
 }
 
@@ -439,7 +441,7 @@ internal fun MusicPageFrame(
                         title?.let { PageTitle(it, 28) }
                         if (link != null) ArtistLink(link)
                         Spacer(Modifier.height(6.dp))
-                        if (headerLine.isNotEmpty()) BasicText(headerLine, maxLines = 1, style = monoStyle(JellybeamTheme.Panna2, 11))
+                        if (headerLine.isNotEmpty()) BasicText(headerLine, maxLines = 1, style = monoStyle(JellybeamTheme.Panna2, TvDesign.Caption))
                         Spacer(Modifier.height(14.dp))
                         if (banner != null) banner() else MusicActionRow(actions, playModifier = Modifier.focusRequester(playRequester), moreModifier = Modifier.focusKey(memory, KEY_PAGE_MORE))
                         // The list's own top padding makes up the 16 dp, so its first row's ring is inside the clip.
@@ -453,19 +455,26 @@ internal fun MusicPageFrame(
     }
 }
 
-/** docs/29 §9 C: the album artist as a focusable link with a chevron, ringed on focus. */
+/** docs/29 §9 C: the album artist as a focusable link with a chevron, inverting into a lifted Panna pill on focus. */
 @Composable
-internal fun ArtistLink(link: PageLink, modifier: Modifier = Modifier.padding(top = 4.dp), textSp: Int = 15, height: androidx.compose.ui.unit.Dp = 24.dp) {
+internal fun ArtistLink(link: PageLink, modifier: Modifier = Modifier.padding(top = 4.dp), textSp: Int = 15, height: androidx.compose.ui.unit.Dp = 28.dp) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val ink = PannaB3
+    val interactive = link.onOpen != null
+    val active = interactive && focused
+    val ink = if (active) JellybeamTheme.Notte else PannaB3
     val base = modifier
         .height(height)
-        .focusRing(focused, cornerRadius = 12.dp, color = LocalAccent.current.accentSheen)
+        .tvControlLift(active, PILL_SHAPE)
+        .then(if (active) Modifier.background(JellybeamTheme.Panna, PILL_SHAPE) else Modifier)
     val target = link.onOpen?.let { open -> base.clickable(interactionSource = interaction, indication = null, onClick = open) } ?: base
-    Row(target.padding(start = 0.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        BasicText(link.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = archivo(ink, textSp.sp, FontWeight.Medium))
-        if (link.onOpen != null) {
+    Row(
+        target.padding(horizontal = if (active) 10.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        BasicText(link.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = archivo(ink, textSp.sp, if (active) FontWeight.SemiBold else FontWeight.Medium))
+        if (interactive) {
             Canvas(Modifier.size((textSp * 2 / 3).dp)) {
                 val w = size.width
                 drawLine(ink, Offset(w * 0.35f, w * 0.2f), Offset(w * 0.7f, w * 0.5f), w * 0.14f, StrokeCap.Round)
@@ -475,21 +484,21 @@ internal fun ArtistLink(link: PageLink, modifier: Modifier = Modifier.padding(to
     }
 }
 
-/** docs/29 §10 S1: the album frame's final geometry in SURFACE blocks; rows reserve six. */
+/** docs/29 §10 S1: the album frame's final geometry in pulsing blocks; rows reserve six. */
 @Composable
 private fun PageSkeleton() {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.padding(start = MUSIC_PAGE_START, top = 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MusicSkeleton(COVER, COVER)
             Spacer(Modifier.height(8.dp))
-            MusicSkeleton(150.dp, 26.dp, radius = 13.dp)
-            MusicSkeleton(100.dp, 24.dp, radius = 12.dp)
+            MusicSkeleton(150.dp, 28.dp, radius = 14.dp)
+            MusicSkeleton(100.dp, 28.dp, radius = 14.dp)
         }
         Column(Modifier.padding(start = RIGHT_START, top = 44.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            MusicSkeleton(180.dp, 11.dp)
-            MusicSkeleton(320.dp, 28.dp, radius = 3.dp)
-            MusicSkeleton(130.dp, 15.dp)
-            MusicSkeleton(170.dp, 11.dp)
+            MusicSkeleton(180.dp, 13.dp, radius = 6.dp)
+            MusicSkeleton(320.dp, 28.dp, radius = 8.dp)
+            MusicSkeleton(130.dp, 15.dp, radius = 6.dp)
+            MusicSkeleton(170.dp, 13.dp, radius = 6.dp)
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MusicSkeleton(96.dp, 36.dp, radius = 18.dp)
                 MusicSkeleton(110.dp, 36.dp, radius = 18.dp)
@@ -500,9 +509,9 @@ private fun PageSkeleton() {
             Spacer(Modifier.height(16.dp))
             repeat(skeletonRowCount(null)) {
                 Row(Modifier.height(44.dp).padding(start = 26.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MusicSkeleton(14.dp, 11.dp)
+                    MusicSkeleton(14.dp, 12.dp, radius = 4.dp)
                     Spacer(Modifier.width(18.dp))
-                    MusicSkeleton(190.dp, 14.dp)
+                    MusicSkeleton(190.dp, 14.dp, radius = 6.dp)
                 }
             }
         }

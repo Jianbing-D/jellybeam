@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.server
 
+import tv.jellybeam.TvDesign
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,8 +13,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -29,27 +31,52 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
 import tv.jellybeam.data.identity
+import tv.jellybeam.ui.common.tvControlLift
+import tv.jellybeam.ui.common.tvLiquidGlass
+import tv.jellybeam.ui.common.tvPressTracker
+import tv.jellybeam.ui.focus.latestBringIntoView
 import tv.jellybeam.ui.focus.requestFocusUntilSuccess
 import tv.jellybeam.ui.nav.accountDrawerLabel
 import uniffi.jellybeam_core.AccountIdentity
 import uniffi.jellybeam_core.AccountInfo
 import uniffi.jellybeam_core.LockStep
 
-private val DestructiveFocus = Color(0xFFD66A57)
+private val ServerControl = RoundedCornerShape(TvDesign.ControlRadius)
+private val ServerPanel = RoundedCornerShape(TvDesign.PanelRadius)
+
+internal fun Modifier.serverPanel(): Modifier =
+    background(JellybeamTheme.GlassSurface, ServerPanel)
+        .border(1.dp, JellybeamTheme.GlassBorder, ServerPanel)
+
+@Composable
+private fun Modifier.serverPage(): Modifier {
+    val scrollState = rememberScrollState()
+    return padding(horizontal = TvDesign.SafeHorizontal, vertical = TvDesign.SafeVertical)
+        .widthIn(max = 680.dp)
+        .fillMaxWidth()
+        .verticalScroll(scrollState)
+        .latestBringIntoView(scrollState)
+        .tvLiquidGlass(cornerRadius = TvDesign.PanelRadius, tint = JellybeamTheme.Surface.copy(alpha = 0.92f))
+        .padding(TvDesign.SectionGap)
+}
 
 /** Dedicated D-pad surface for saved-account management. Selecting a row opens safe account actions
- * first; removal requires a second, confirmation-gated screen. Server URLs and usernames render
+ * first; removal requires confirmation. Server URLs and usernames render
  * verbatim, matching the drawer. Any unlocked account can be locked; only [lockAccount], the active account while it is on screen, can drop its lock (docs/33 §1).
  */
 @Composable
@@ -102,16 +129,8 @@ fun ServerManagementScreen(
             )
         } else {
             val account = accounts[selectedIndex.toInt()]
-            when (sub) {
-                AccountSub.Remove -> RemoveConfirmation(
-                    account = account,
-                    isActive = selectedIndex == activeAccountIndex,
-                    removing = removingIndex != null,
-                    error = error,
-                    onCancel = ::closeSub,
-                    onConfirm = { onRemove(selectedIndex) },
-                )
-                AccountSub.Lock -> LockSetFlow(
+            if (sub == AccountSub.Lock) {
+                LockSetFlow(
                     account = account,
                     onSet = { steps ->
                         onSetLock(account, steps)
@@ -121,25 +140,53 @@ fun ServerManagementScreen(
                     },
                     onCancel = ::closeSub,
                 )
-                null -> AccountActions(
+            } else {
+                AccountActions(
                     account = account,
                     isActive = selectedIndex == activeAccountIndex,
                     lockRow = !account.locked || account.identity == lockAccount,
                     error = error,
                     initialFocus = closed,
+                    confirmationVisible = sub != null,
                     onReauthorize = { onReauthorize(selectedIndex) },
                     onLock = { sub = AccountSub.Lock },
-                    onRemoveLock = { onRemoveLock(account) },
+                    onRemoveLock = { sub = AccountSub.RemoveLock },
                     onRemove = { sub = AccountSub.Remove },
                     onCancel = { selected = null },
                 )
+                when (sub) {
+                    AccountSub.Remove -> ServerConfirmation(
+                        title = stringResource(R.string.server_remove_title),
+                        account = account,
+                        warnings = listOfNotNull(
+                            stringResource(R.string.server_remove_warning),
+                            if (selectedIndex == activeAccountIndex) stringResource(R.string.server_remove_active_warning) else null,
+                        ),
+                        removing = removingIndex != null,
+                        error = error,
+                        onCancel = ::closeSub,
+                        onConfirm = { onRemove(selectedIndex) },
+                    )
+                    AccountSub.RemoveLock -> ServerConfirmation(
+                        title = stringResource(R.string.server_lock_remove),
+                        account = account,
+                        onCancel = ::closeSub,
+                        onConfirm = {
+                            if (account.locked && account.identity == lockAccount) onRemoveLock(account)
+                            // Removal can change the lock row into Set Lock; return to a stable action.
+                            closed = null
+                            sub = null
+                        },
+                    )
+                    else -> Unit
+                }
             }
         }
     }
 }
 
 /** The screen over one account's actions: the removal confirmation, or the lock set flow (docs/33 §1). */
-private enum class AccountSub { Remove, Lock }
+private enum class AccountSub { Remove, Lock, RemoveLock }
 
 /** Where [account] sits in this list now, matched by server and user; -1 once it is gone. */
 internal fun List<AccountInfo>.indexOfAccount(account: AccountInfo): Int =
@@ -158,6 +205,7 @@ private fun AccountActions(
     lockRow: Boolean,
     error: String?,
     initialFocus: AccountSub?,
+    confirmationVisible: Boolean,
     onReauthorize: () -> Unit,
     onLock: () -> Unit,
     onRemoveLock: () -> Unit,
@@ -165,36 +213,42 @@ private fun AccountActions(
     onCancel: () -> Unit,
 ) {
     val firstRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { requestFocusUntilSuccess { firstRequester.requestFocus() } }
-    // docs/33 §1: removing a lock needs the account open, so a locked inactive one says how; the row takes focus back from the set flow.
-    val entry = { onLockRow: Boolean ->
-        if ((initialFocus == AccountSub.Lock && lockRow) == onLockRow) Modifier.focusRequester(firstRequester) else Modifier
+    LaunchedEffect(initialFocus, confirmationVisible) {
+        if (!confirmationVisible) requestFocusUntilSuccess { firstRequester.requestFocus() }
     }
+    val target = when {
+        initialFocus == AccountSub.Remove -> AccountSub.Remove
+        lockRow && (initialFocus == AccountSub.Lock || initialFocus == AccountSub.RemoveLock) -> AccountSub.Lock
+        else -> null
+    }
+    val entry = { row: AccountSub? -> if (target == row) Modifier.focusRequester(firstRequester) else Modifier }
     Column(
-        modifier = Modifier.width(620.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = Modifier.serverPage(),
+        verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
     ) {
         ServerHeading(stringResource(R.string.server_account_actions_title), account)
         val switchToRemove = stringResource(R.string.server_lock_switch_to_remove).takeIf { !lockRow && !isActive }
         // A failed lock edit shows in place of the status line.
         (error ?: listOfNotNull(accountStatus(isActive, account.locked), switchToRemove).joinToString(" · ").ifEmpty { null })?.let {
-            BasicText(text = it, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 14.sp))
+            BasicText(text = it, style = serverDescription(if (error == null) JellybeamTheme.Panna2 else JellybeamTheme.UpdateError))
         }
         ServerAction(
             text = stringResource(R.string.server_reauthorize),
             detail = stringResource(R.string.server_reauthorize_detail),
-            modifier = entry(false),
+            modifier = entry(null),
             onClick = onReauthorize,
         )
         if (lockRow) {
             ServerAction(
                 text = stringResource(if (account.locked) R.string.server_lock_remove else R.string.server_lock_set),
-                modifier = entry(true),
+                modifier = entry(AccountSub.Lock),
+                destructive = account.locked,
                 onClick = if (account.locked) onRemoveLock else onLock,
             )
         }
         ServerAction(
             text = stringResource(R.string.server_remove_confirm),
+            modifier = entry(AccountSub.Remove),
             destructive = true,
             onClick = onRemove,
         )
@@ -216,13 +270,13 @@ private fun ServerList(
     LaunchedEffect(accounts) { requestFocusUntilSuccess { firstRequester.requestFocus() } }
 
     Column(
-        modifier = Modifier.width(720.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.serverPage(),
+        verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
     ) {
         ServerHeading(stringResource(R.string.server_management_title))
         BasicText(
             text = stringResource(R.string.server_management_hint),
-            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 14.sp),
+            style = serverDescription(),
         )
         AccountRows(accounts, activeAccountIndex, Modifier.focusRequester(firstRequester), onSelect)
         ServerAction(
@@ -264,14 +318,15 @@ private fun LockSetFlow(account: AccountInfo, onSet: (List<LockStep>) -> Unit, o
     var first by remember { mutableStateOf<List<LockStep>?>(null) }
     var mismatch by remember { mutableStateOf(false) }
     Column(
-        modifier = Modifier.width(620.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = Modifier.serverPage(),
+        verticalArrangement = Arrangement.spacedBy(TvDesign.RowItemGap),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         ServerHeading(stringResource(if (first == null) R.string.lock_set_enter else R.string.lock_set_confirm), account)
         // A fresh pad per step.
         key(first == null) {
             PatternPad(
+                modifier = Modifier.patternFocusSurface(),
                 take = { steps ->
                     val expected = first
                     if (expected == null) {
@@ -302,60 +357,104 @@ private fun LockSetFlow(account: AccountInfo, onSet: (List<LockStep>) -> Unit, o
 internal fun ServerHeading(title: String, account: AccountInfo? = null) {
     BasicText(
         text = title,
-        style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, color = JellybeamTheme.Panna, fontSize = 40.sp),
+        style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, color = JellybeamTheme.Panna, fontSize = TvDesign.Hero),
     )
     account?.let {
         BasicText(
             text = accountDrawerLabel(it),
-            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = LocalAccent.current.accentInk, fontSize = 18.sp),
+            style = serverDescription(),
         )
     }
 }
 
+private fun serverDescription(ink: Color = JellybeamTheme.Panna2) =
+    TextStyle(fontFamily = JellybeamTheme.Archivo, color = ink, fontSize = TvDesign.Body)
+
 @Composable
-private fun RemoveConfirmation(
+private fun ServerConfirmation(
+    title: String,
     account: AccountInfo,
-    isActive: Boolean,
-    removing: Boolean,
-    error: String?,
+    warnings: List<String> = emptyList(),
+    removing: Boolean = false,
+    error: String? = null,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    val cancelRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { requestFocusUntilSuccess { cancelRequester.requestFocus() } }
-    Column(
-        modifier = Modifier.width(620.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ServerConfirmationDialog(
+        title = title,
+        confirm = stringResource(if (removing) R.string.server_removing else R.string.server_remove_confirm),
+        busy = removing,
+        onCancel = onCancel,
+        onConfirm = onConfirm,
     ) {
-        ServerHeading(stringResource(R.string.server_remove_title), account)
-        BasicText(
-            text = stringResource(
-                if (isActive) R.string.server_remove_active_warning else R.string.server_remove_warning,
-            ),
-            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 15.sp),
-        )
-        error?.let {
+        BasicText(accountDrawerLabel(account), style = serverDescription())
+        warnings.forEach { BasicText(it, style = serverDescription()) }
+        error?.let { BasicText(it, style = serverDescription(JellybeamTheme.UpdateError)) }
+    }
+}
+
+/** A destructive modal starts on Cancel and ignores dismissal while it is busy. */
+@Composable
+internal fun ServerConfirmationDialog(
+    title: String,
+    confirm: String,
+    busy: Boolean = false,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val cancelRequester = remember { FocusRequester() }
+    Dialog(
+        onDismissRequest = { if (!busy) onCancel() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        LaunchedEffect(Unit) { requestFocusUntilSuccess { cancelRequester.requestFocus() } }
+        val dialogScrollState = rememberScrollState()
+        Column(
+            modifier = Modifier
+                .padding(horizontal = TvDesign.SafeHorizontal, vertical = TvDesign.SafeVertical)
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .verticalScroll(dialogScrollState)
+                .latestBringIntoView(dialogScrollState)
+                .tvLiquidGlass(cornerRadius = TvDesign.PanelRadius, tint = JellybeamTheme.Surface.copy(alpha = 0.92f))
+                .padding(TvDesign.SectionGap),
+            verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
+        ) {
             BasicText(
-                text = it,
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 14.sp),
+                title,
+                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna,
+                    fontSize = TvDesign.Title, fontWeight = FontWeight.SemiBold),
             )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ServerAction(
-                text = stringResource(R.string.server_remove_cancel),
-                inert = removing,
-                modifier = Modifier.weight(1f).focusRequester(cancelRequester),
-                onClick = onCancel,
-            )
-            ServerAction(
-                text = stringResource(if (removing) R.string.server_removing else R.string.server_remove_confirm),
-                inert = removing,
-                modifier = Modifier.weight(1f),
-                destructive = true,
-                onClick = onConfirm,
-            )
+            content()
+            Row(horizontalArrangement = Arrangement.spacedBy(TvDesign.RowGap)) {
+                ServerAction(
+                    text = stringResource(R.string.server_remove_cancel),
+                    inert = busy,
+                    modifier = Modifier.weight(1f).focusRequester(cancelRequester),
+                    onClick = onCancel,
+                )
+                ServerAction(
+                    text = confirm,
+                    inert = busy,
+                    modifier = Modifier.weight(1f),
+                    destructive = true,
+                    onClick = onConfirm,
+                )
+            }
         }
     }
+}
+
+/** The pattern pad captures directional keys, so its active entry state remains visibly outlined. */
+@Composable
+internal fun Modifier.patternFocusSurface(): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    return this.fillMaxWidth()
+        .onFocusChanged { focused = it.isFocused }
+        .background(if (focused) JellybeamTheme.GlassSelected else JellybeamTheme.GlassSurface, ServerControl)
+        .border(1.dp, if (focused) JellybeamTheme.Panna else JellybeamTheme.GlassBorder, ServerControl)
+        .padding(horizontal = 12.dp, vertical = 14.dp)
 }
 
 /** [inert] keeps a busy action focusable but ignores Select and mutes it (docs/15 §4). */
@@ -370,44 +469,53 @@ internal fun ServerAction(
 ) {
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
-    val accent = LocalAccent.current
-    val background = when {
-        focused && destructive -> if (inert) DestructiveFocus.copy(alpha = 0.5f) else DestructiveFocus
-        focused -> if (inert) accent.accent.copy(alpha = 0.5f) else accent.accent
-        else -> JellybeamTheme.Surface
-    }
+    var pressed by remember { mutableStateOf(false) }
+    if (!focused && pressed) pressed = false
+    val background = if (focused) JellybeamTheme.Panna else JellybeamTheme.GlassSurface
     val foreground = when {
-        focused -> if (destructive) JellybeamTheme.Notte else accent.onAccent
+        focused -> JellybeamTheme.Notte
         inert -> JellybeamTheme.Grigio
+        destructive -> JellybeamTheme.UpdateError
         else -> JellybeamTheme.Panna
     }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(background, RoundedCornerShape(8.dp))
-            .border(2.dp, if (focused) background else JellybeamTheme.Hairline, RoundedCornerShape(8.dp))
+            .heightIn(min = 48.dp)
+            .let { if (!inert) it.tvPressTracker(onPressedChange = { p -> pressed = p }) else it }
+            .tvControlLift(focused, ServerControl, pressed = pressed)
+            .background(background, ServerControl)
+            .then(if (focused) Modifier else Modifier.border(1.dp, JellybeamTheme.GlassBorder, ServerControl))
+            .semantics { if (inert) disabled() }
             .clickable(
                 interactionSource = interactions,
                 indication = null,
+                role = Role.Button,
                 onClick = { if (!inert) onClick() },
             )
             .padding(horizontal = 18.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicText(
             text = text,
+            modifier = Modifier.weight(1f),
             style = TextStyle(
                 fontFamily = JellybeamTheme.Archivo,
                 fontWeight = FontWeight.SemiBold,
                 color = foreground,
-                fontSize = 16.sp,
+                fontSize = TvDesign.Body,
             ),
         )
         detail?.let {
             BasicText(
                 text = it,
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = foreground, fontSize = 13.sp),
+                style = TextStyle(
+                    fontFamily = JellybeamTheme.Archivo,
+                    color = if (focused) JellybeamTheme.SurfacePanel else JellybeamTheme.Panna2,
+                    fontSize = TvDesign.Caption,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                ),
             )
         }
     }

@@ -1,10 +1,11 @@
 package tv.jellybeam.ui.nav
 
 import androidx.compose.ui.unit.dp
+import tv.jellybeam.JellybeamTheme
 
 /**
  * docs/07 §5: the nav drawer's permanent closed edge. A non-focusable full-height strip at x = 0
- * with a centred chevron, drawn by [NavDrawerHost]'s panel so an open widens the strip rather
+ * with a centred chevron, drawn by [NavDrawerHost]'s panel so opening widens the strip rather
  * than replacing it. It lives inside the page gutter (every page margin is 32 or 40dp), so no
  * layout value moves between closed and open. The strip never reacts to focus: a widen, a
  * brighter chevron, a lighter fill or a tinted wash beside it all read as flicker or shadow on the
@@ -18,8 +19,13 @@ internal object MenuSpine {
     /** The divider: 1px at 1080p, never a 1dp bar. */
     val HAIRLINE = 0.5.dp
 
-    /** The closed strip's fill opacity over the page (the open panel is solid); a solid strip dominated the TV. */
+    val Fill = JellybeamTheme.SurfacePanel
+    val Divider = JellybeamTheme.GlassBorder
+    val Chevron = JellybeamTheme.PannaTertiary
+
+    /** A quiet closed strip; the open panel keeps enough tint to separate its text from the page. */
     const val CLOSED_FILL_ALPHA = 0.40f
+    const val OPEN_FILL_ALPHA = 0.96f
 
     const val OPEN_MS = 220
     const val CLOSE_MS = 160

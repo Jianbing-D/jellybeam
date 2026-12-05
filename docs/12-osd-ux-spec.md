@@ -154,7 +154,7 @@ column. Martian Mono 13sp throughout.
 ## 7. Scrubber
 
 Display only. It is not focusable, has no seek mode, no focus lift, no
-thumb, no buffered fill. Position is the leading edge of the played fill.
+thumb. A secondary fill marks the buffered frontier; the bright fill ends at the playhead.
 
 - Canvas 13dp tall, track 2dp fully rounded in both modes, groove
   Panna@14%.
@@ -208,11 +208,11 @@ density.
 
 Owner: `PlaybackOsdController`, ticked every 250ms.
 
-- Idle auto-hide after 5s of no input while playing. Pinned visible
+- Idle auto-hide after 4s of no input while playing. Pinned visible
   while: paused, track picker, either sheet, either menu, up-next card,
   still-watching card, trickplay preview showing, or a reconnect in
   progress. The subtitle delay control (§16) is the one surface that hides
-  the OSD instead. Unpinning and resuming each grant a fresh 5s window. Pinned
+  the OSD instead. Unpinning and resuming each grant a fresh 4s window. Pinned
   overlays that render independently of the OSD (cards, picker) still pin
   the chrome under them.
 - Reveal from hidden always lands focus on Play / Pause (or the first
@@ -223,12 +223,11 @@ Owner: `PlaybackOsdController`, ticked every 250ms.
   activates the focused button. Play / Pause activation is derived from
   `playWhenReady` at press time, so the flash and the glyph never
   disagree with the player.
-- Hidden OSD, Left / Right: a silent seek by the configured interval, on
-  the first press of a key only (key repeat is still ignored for this tap
-  seek itself). No reveal, no flash, no trickplay lookup.
-- **Hold-to-seek** (its product brief was pruned; this section
-  and `player/GlideSeekController.kt` are the record): if the key is
-  still held 500ms after the tap above, a continuous, accelerating "glide"
+- A directional tap wakes the transport row and focuses Play/Pause. Holding a
+  horizontal wake key through its first repeat enters the existing accelerated
+  seek gesture. The direction is retained until key release.
+- **Hold-to-seek**: the underlying glide machine commits the configured tap
+  interval when activated on repeat; if held for another 500ms the continuous glide
   begins from the post-tap position -- tiers of 6x/30x/120x/`duration/8`
   (floored at 120x), measured from glide entry. No `seekTo` is issued while
   gliding; release commits exactly one seek at the target. The glide
@@ -538,7 +537,7 @@ Ask; unknown types are Off.
   arrow key dismisses the toast and reveals the OSD as usual, after which
   Select goes to the focused button. The toast shows only while the OSD
   is hidden, the one state where Select undoes; it does not pin the OSD,
-  and it and the idle window share the same 5s. The §9 notice shares the
+  and the transport idle window is 4s. The §9 notice shares the
   slot and outranks it while shown; Select still undoes underneath.
 - Outro Auto-skip defers to the up-next / still-watching decision (§13).
 

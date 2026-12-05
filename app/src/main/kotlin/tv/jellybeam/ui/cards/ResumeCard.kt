@@ -1,20 +1,16 @@
 package tv.jellybeam.ui.cards
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import tv.jellybeam.JellybeamTheme
+import androidx.compose.ui.zIndex
 import tv.jellybeam.i18n.rememberUiStrings
 import uniffi.jellybeam_core.Card
 import uniffi.jellybeam_core.ImageKind
@@ -23,9 +19,8 @@ import uniffi.jellybeam_core.ResumeArt
 /**
  * A Continue Watching / Next Up tile (docs/07 §1): every card is uniform 16:9 at [rowHeight],
  * using [CardFormatting.resumeArtSource]'s chain for [art] rather than a movie's 2:3 poster. Per
- * §7, the remaining-time/virtual-status pill lives on the art ([TimingPill]); below it sits a
- * fixed 2-line title plus one
- * series/season line. No `rowDim` param (§0.4): the ring alone carries focus.
+ * §7, the timing pill and watch progress live on the artwork, with the title and series/season
+ * line in the shared caption block below.
  */
 @Composable
 fun ResumeCard(
@@ -50,7 +45,9 @@ fun ResumeCard(
     val title = if (isEpisode) CardFormatting.episodeTitle(strings, card.name, card.indexNumber) else card.name
 
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .zIndex(if (isFocused) 1f else 0f)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         ArtBox(width = width, height = rowHeight, isFocused = isFocused) {
@@ -67,26 +64,6 @@ fun ResumeCard(
             progress?.let { WatchProgressBar(it) }
             WatchBadge(indicator)
         }
-        ResumeTitleBlock(width = width, title = title, seriesSeasonLine = seriesSeasonLine, isFocused = isFocused)
-    }
-}
-
-/** docs/07 §7/§0.5: fixed 2-line title then one series/season line, both heights reserved so a
- * Movie card (no series/season line) still matches an Episode card's height.
- */
-@Composable
-private fun ResumeTitleBlock(width: Dp, title: String, seriesSeasonLine: String?, isFocused: Boolean) {
-    val titleColor = if (isFocused) JellybeamTheme.Panna else JellybeamTheme.Panna2
-    val metaColor = if (isFocused) JellybeamTheme.Panna2 else JellybeamTheme.Grigio
-
-    Column(modifier = Modifier.width(width)) {
-        CardTitleText(title = title, color = titleColor)
-        BasicText(
-            text = seriesSeasonLine.orEmpty(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.height(16.dp),
-            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = metaColor, fontSize = 11.5.sp),
-        )
+        PosterTitleBlock(width = width, title = title, meta = seriesSeasonLine, isFocused = isFocused)
     }
 }

@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.music
 
+import tv.jellybeam.TvDesign
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.core.tween
@@ -308,7 +309,7 @@ private fun MainLayout(panel: NowPlayingPanel, actions: NowPlayingActions, memor
     Column(Modifier.padding(start = RIGHT_START, top = FACTS_TOP).width(RIGHT_WIDTH)) {
         // docs/29 §9 F1: the queue line sits at y=246 under one-line facts; a two-line title pushes it down, never under it.
         Column(Modifier.heightIn(min = QUEUE_LINE_TOP - FACTS_TOP - FACTS_GAP)) {
-            if (playingFrom != null) BasicText(playingFrom, maxLines = 1, overflow = TextOverflow.Ellipsis, style = monoStyle(accent.accentInk, 11))
+            if (playingFrom != null) BasicText(playingFrom, maxLines = 1, overflow = TextOverflow.Ellipsis, style = monoStyle(accent.accentInk, TvDesign.Caption))
             BasicText(
                 model.title,
                 Modifier.padding(top = 4.dp),
@@ -321,22 +322,22 @@ private fun MainLayout(panel: NowPlayingPanel, actions: NowPlayingActions, memor
                     PageLink(model.artistLine, actions.onOpenArtist),
                     modifier = Modifier.padding(top = 4.dp).focusKey(memory, KEY_ARTIST),
                     textSp = 17,
-                    height = 26.dp,
+                    height = 28.dp,
                 )
             }
             if (model.meta.isNotEmpty()) BasicText(model.meta, Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = archivo(NextLyric, 14.sp, FontWeight.Normal))
             SpecLineText(panel.spec, Modifier.padding(top = 14.dp))
         }
         Spacer(Modifier.height(FACTS_GAP))
-        BasicText(model.queueLine, maxLines = 1, overflow = TextOverflow.Ellipsis, style = monoStyle(JellybeamTheme.Grigio, 9))
+        BasicText(model.queueLine, maxLines = 1, overflow = TextOverflow.Ellipsis, style = monoStyle(JellybeamTheme.Grigio, TvDesign.Caption))
         StripAndTime(panel, actions, memory, Modifier.padding(top = 4.dp), timeSp = 13)
         TransportRow(model, actions, memory, scale = 1f, modifier = Modifier.padding(top = 24.dp))
         SecondaryRow(panel, actions, memory, lyricsOn = false, modifier = Modifier.padding(top = 20.dp))
         model.upNext?.let { next ->
             Row(Modifier.padding(top = 19.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BasicText(stringResource(R.string.music_up_next).uppercaseUi(), style = monoStyle(JellybeamTheme.Grigio, 10))
-                BasicText(next.title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = archivo(PannaB3, 13.sp, FontWeight.Normal))
-                next.duration?.let { BasicText(it, style = monoStyle(JellybeamTheme.Grigio, 10)) }
+                BasicText(stringResource(R.string.music_up_next).uppercaseUi(), style = monoStyle(JellybeamTheme.Grigio, TvDesign.Caption))
+                BasicText(next.title, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = archivo(PannaB3, TvDesign.Caption, FontWeight.Normal))
+                next.duration?.let { BasicText(it, style = monoStyle(JellybeamTheme.Grigio, TvDesign.Caption)) }
             }
         }
     }
@@ -362,7 +363,7 @@ private fun LyricsLayout(panel: NowPlayingPanel, actions: NowPlayingActions, mem
         }
     }
     Column(Modifier.padding(start = LYRICS_START, top = 400.dp).width(LYRICS_WIDTH)) {
-        StripAndTime(panel, actions, memory, Modifier, timeSp = 12)
+        StripAndTime(panel, actions, memory, Modifier, timeSp = 13)
         Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             TransportRow(model, actions, memory, scale = LYRICS_TRANSPORT_SCALE)
             SecondaryRow(panel, actions, memory, lyricsOn = true)
@@ -374,8 +375,8 @@ private fun LyricsLayout(panel: NowPlayingPanel, actions: NowPlayingActions, mem
 @Composable
 private fun SpecLineText(spec: SpecLine?, modifier: Modifier) {
     when (spec) {
-        is SpecLine.Direct -> BasicText(spec.text, modifier, maxLines = 2, style = monoStyle(JellybeamTheme.Grigio, 10))
-        is SpecLine.Transcode -> BasicText(spec.text, modifier, maxLines = 2, style = monoStyle(JellybeamTheme.Ambra, 10))
+        is SpecLine.Direct -> BasicText(spec.text, modifier, maxLines = 2, style = monoStyle(JellybeamTheme.Grigio, TvDesign.Caption))
+        is SpecLine.Transcode -> BasicText(spec.text, modifier, maxLines = 2, style = monoStyle(JellybeamTheme.Ambra, TvDesign.Caption))
         null -> Unit
     }
 }
@@ -387,7 +388,6 @@ private fun SpecLineText(spec: SpecLine?, modifier: Modifier) {
 @Composable
 private fun StripAndTime(panel: NowPlayingPanel, actions: NowPlayingActions, memory: FocusMemory, modifier: Modifier, timeSp: Int) {
     val model = panel.model
-    val accent = LocalAccent.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val latest by rememberUpdatedState(actions)
@@ -407,7 +407,7 @@ private fun StripAndTime(panel: NowPlayingPanel, actions: NowPlayingActions, mem
                         else -> false
                     }
                 }
-                .focusRing(focused, cornerRadius = 2.dp, color = accent.accentSheen, gap = 5.dp)
+                .focusRing(focused, cornerRadius = 8.dp, color = TvDesign.FocusRingColor, width = TvDesign.FocusRingWidth, gap = 5.dp)
                 .focusable(interactionSource = interaction),
         ) {
             QueueStrip(
@@ -432,7 +432,7 @@ private fun TimeLine(panel: NowPlayingPanel, stripFocused: Boolean, timeSp: Int,
         BasicText(row.elapsed, style = monoStyle(JellybeamTheme.Panna, timeSp))
         when {
             stripFocused -> BasicText(stringResource(R.string.music_seek_step, panel.skipSeconds).uppercaseUi(), Modifier.padding(start = 9.dp), style = monoStyle(JellybeamTheme.Panna, timeSp))
-            row.paused -> BasicText(stringResource(R.string.music_paused).uppercaseUi(), Modifier.padding(start = 9.dp), style = monoStyle(accent.accentInk, 10))
+            row.paused -> BasicText(stringResource(R.string.music_paused).uppercaseUi(), Modifier.padding(start = 9.dp), style = monoStyle(accent.accentInk, TvDesign.Caption))
         }
         Box(Modifier.weight(1f))
         val ends = row.endsAtMs?.let { stringResource(R.string.music_ends_at, clock.format(java.util.Date(it))).uppercaseUi() }
@@ -587,7 +587,7 @@ private fun UnsyncedLyrics(lyrics: LyricsState.Unsynced, memory: FocusMemory) {
                 scope.launch { scroll.animateScrollBy(if (down) step else -step, tween(LYRIC_SCROLL_MS, easing = JellybeamEasing)) }
                 true
             }
-            .focusRing(focused, cornerRadius = 4.dp, color = LocalAccent.current.accentSheen)
+            .focusRing(focused, cornerRadius = TvDesign.ControlRadius, color = TvDesign.FocusRingColor, width = TvDesign.FocusRingWidth, gap = TvDesign.FocusRingGap)
             .focusable(interactionSource = interaction)
             .verticalScroll(scroll, enabled = false),
         verticalArrangement = Arrangement.spacedBy(9.dp),
@@ -605,7 +605,7 @@ private fun HeldArt(source: ArtSource, name: String, size: Dp, accountEpoch: ULo
     val imageUrl = rememberMusicImageUrl(size, accountEpoch)
     val url = remember(source, imageUrl) { CardFormatting.resolveArtUrl(source, imageUrl) }
     var shownUrl by remember { mutableStateOf<String?>(null) }
-    val slot = modifier.size(size).clip(RoundedCornerShape(2.dp))
+    val slot = modifier.size(size).clip(RoundedCornerShape(TvDesign.CardRadius))
     if (url == null) {
         NoArtTile(slot)
         return

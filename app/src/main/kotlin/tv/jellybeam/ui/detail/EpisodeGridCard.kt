@@ -1,6 +1,5 @@
 package tv.jellybeam.ui.detail
 
-import tv.jellybeam.i18n.rememberUiStrings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,21 +17,23 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import tv.jellybeam.TvDesign
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
+import tv.jellybeam.R
+import tv.jellybeam.i18n.rememberUiStrings
 import tv.jellybeam.ui.cards.WIDE_ART_ASPECT
 import tv.jellybeam.ui.cards.ArtBox
 import tv.jellybeam.ui.cards.CardArtImage
 import tv.jellybeam.ui.cards.CardFormatting
 import tv.jellybeam.ui.cards.CardTitleText
+import tv.jellybeam.ui.cards.SkeletonBlock
 import tv.jellybeam.ui.cards.WatchIndicator
 import tv.jellybeam.ui.cards.WatchProgressBar
 import tv.jellybeam.ui.cards.rememberSkeletonPulseAlpha
@@ -42,21 +43,13 @@ import uniffi.jellybeam_core.ImageKind
 /** docs/07 §3 item 7: Series season shelf episode card, 172x97dp 16:9 art. */
 val EPISODE_CARD_WIDTH = 172.dp
 
-/** §3 item 7's watched-tick badge: 19dp circle, `rgba(11,9,8,0.85)` fill, pistachio glyph. */
-private val WATCHED_TICK_SIZE = 19.dp
-private val WATCHED_TICK_FILL = JellybeamTheme.Notte.copy(alpha = 0.85f)
+private val WATCHED_TICK_SIZE = 23.dp
+private val STATUS_BACKING = JellybeamTheme.Notte.copy(alpha = 0.88f)
+private val EPISODE_META_STYLE = EYEBROW_STYLE.copy(fontWeight = FontWeight.Normal)
+// CardTitleText already reserves room below the artwork ring.
+private val EPISODE_ART_GAP = 4.dp
 
-/** §3 item 7's meta line ("23m · Sep 24, 2007"): one reserved 11sp line below the two-line
- * [CardTitleText] title.
- */
-private val EPISODE_META_ZONE_HEIGHT = 16.dp
-
-/**
- * One episode tile in the Series season shelf (§3 item 7): 16:9 art
- * ([CardFormatting.railArtSource]), a bottom progress bar when resumable, a top-right watched
- * tick when played, [CardTitleText]'s fixed two-line title, and a reserved runtime+air-date line,
- * omitted when the server has none. Focus here is ring+scale+brightness only, owned by [ArtBox].
- */
+/** One episode tile; click opens Detail, while [ArtBox] owns the 1.05× artwork lift and ring. */
 @Composable
 fun EpisodeGridCard(
     card: Card,
@@ -66,7 +59,20 @@ fun EpisodeGridCard(
     modifier: Modifier = Modifier,
     width: Dp = EPISODE_CARD_WIDTH,
 ) {
-    val height = width * 9f / 16f
+    EpisodeShelfCard(card, isFocused, false, imageUrl, onClick, modifier, width)
+}
+
+@Composable
+internal fun EpisodeShelfCard(
+    card: Card,
+    isFocused: Boolean,
+    isCurrent: Boolean,
+    imageUrl: (itemId: String, kind: ImageKind, tag: String) -> String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    width: Dp = EPISODE_CARD_WIDTH,
+) {
+    val height = width * WIDE_ART_ASPECT
     val strings = rememberUiStrings()
     // Computed inline, not remembered: a refreshed Card with the same id must recompute
     // rather than show the first composition's stale value (docs/07-home-browse-behavior.md §1).
@@ -79,12 +85,13 @@ fun EpisodeGridCard(
     }
     val progress = CardFormatting.watchProgress(card)
     val indicator = CardFormatting.watchIndicator(card, progress)
+    val metaHeight = rememberTextLineHeight(EPISODE_META_STYLE)
 
     Column(
         // tier-2 media-key direct play: Enter/click here opens the episode's Detail page, never
         // plays it.
-        modifier = modifier.clickable(onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.zIndex(if (isFocused) 1f else 0f).clickable(indication = null, interactionSource = null, onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(EPISODE_ART_GAP),
     ) {
         ArtBox(width = width, height = height, isFocused = isFocused) {
             CardArtImage(
@@ -100,6 +107,7 @@ fun EpisodeGridCard(
             // [progress] is null.
             progress?.let { WatchProgressBar(it) }
             if (indicator == WatchIndicator.WatchedCheck) EpisodeWatchedTick()
+            if (isCurrent && !card.isVirtual) EpisodeCurrentBadge()
         }
         Column(modifier = Modifier.width(width)) {
             CardTitleText(title = title, color = JellybeamTheme.Panna)
@@ -107,23 +115,37 @@ fun EpisodeGridCard(
                 text = metaLine,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.height(EPISODE_META_ZONE_HEIGHT),
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 11.sp),
+                modifier = Modifier.height(metaHeight),
+                style = EPISODE_META_STYLE,
             )
         }
     }
 }
 
+@Composable
+private fun BoxScope.EpisodeCurrentBadge() {
+    BasicText(
+        text = stringResource(R.string.detail_up_next),
+        modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(start = 6.dp, end = WATCHED_TICK_SIZE + 12.dp, top = 6.dp)
+            .background(STATUS_BACKING, RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        style = GENRE_CHIP_STYLE,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
 /** Watched tick, top-right of the art. */
 @Composable
 private fun BoxScope.EpisodeWatchedTick() {
-    val accent = LocalAccent.current
     Box(
         modifier = Modifier
             .align(Alignment.TopEnd)
             .padding(6.dp)
             .size(WATCHED_TICK_SIZE)
-            .background(WATCHED_TICK_FILL, CircleShape),
+            .background(STATUS_BACKING, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
@@ -131,8 +153,8 @@ private fun BoxScope.EpisodeWatchedTick() {
             style = TextStyle(
                 fontFamily = JellybeamTheme.Archivo,
                 fontWeight = FontWeight.Bold,
-                color = accent.accentInk,
-                fontSize = 11.sp,
+                color = JellybeamTheme.Panna,
+                fontSize = TvDesign.Caption,
             ),
         )
     }
@@ -143,22 +165,14 @@ private fun BoxScope.EpisodeWatchedTick() {
  */
 @Composable
 fun EpisodeGridSkeletonCard(modifier: Modifier = Modifier, width: Dp = EPISODE_CARD_WIDTH) {
-    val height = width * 9f / 16f
+    val height = width * WIDE_ART_ASPECT
     val pulseAlpha = rememberSkeletonPulseAlpha()
 
     Column(
-        modifier = modifier.graphicsLayer { alpha = pulseAlpha.value },
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(EPISODE_ART_GAP),
     ) {
-        Box(
-            modifier = Modifier
-                .size(width, height)
-                .clip(RoundedCornerShape(2.dp))
-                .background(JellybeamTheme.SurfaceRaised),
-        )
-        Column(modifier = Modifier.width(width)) {
-            CardTitleText(title = "", color = JellybeamTheme.Panna)
-            Box(modifier = Modifier.height(EPISODE_META_ZONE_HEIGHT))
-        }
+        SkeletonBlock(pulseAlpha, TvDesign.CardRadius, Modifier.size(width, height))
+        CardTextSkeleton(pulseAlpha, width, EPISODE_META_STYLE)
     }
 }

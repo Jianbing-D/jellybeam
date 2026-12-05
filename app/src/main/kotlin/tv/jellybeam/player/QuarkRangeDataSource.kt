@@ -24,6 +24,7 @@ internal class QuarkPrefetchRegistry {
 }
 
 /** Split only confirmed Quark original downloads, after the server's ordinary redirects. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class QuarkRangeDataSource(
     private val upstream: DataSource,
     private val chunkSize: Long,

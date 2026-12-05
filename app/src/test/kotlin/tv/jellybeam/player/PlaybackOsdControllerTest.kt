@@ -17,7 +17,7 @@ class PlaybackOsdControllerTest {
 
     private val clock = FakeClock()
 
-    // Uses the production default (docs/jellybeam-osd-handoff §10: "Auto-hide after 5s") rather than
+    // Uses the production default (docs/jellybeam-osd-handoff §10: "Auto-hide after 4s") rather than
     // an explicit idleTimeoutMs.
     private val controller = PlaybackOsdController(clock = clock)
 
@@ -28,30 +28,30 @@ class PlaybackOsdControllerTest {
 
     @Test
     fun `does not hide before the idle timeout elapses`() {
-        clock.nowMs += 4_999L
+        clock.nowMs += 3_999L
         controller.tick()
         assertTrue(controller.isVisible)
     }
 
     @Test
     fun `hides once the idle timeout elapses with no input`() {
-        clock.nowMs += 5_000L
+        clock.nowMs += 4_000L
         controller.tick()
         assertFalse(controller.isVisible)
     }
 
     @Test
     fun `any key event re-reveals and resets the idle clock`() {
-        clock.nowMs += 5_000L
+        clock.nowMs += 4_000L
         controller.tick()
         assertFalse(controller.isVisible)
 
         controller.onKeyEvent()
         assertTrue(controller.isVisible)
 
-        clock.nowMs += 4_999L
+        clock.nowMs += 3_999L
         controller.tick()
-        assertTrue("should not re-hide until another full 5s of idle time passes", controller.isVisible)
+        assertTrue("should not re-hide until another full 4s of idle time passes", controller.isVisible)
 
         clock.nowMs += 1L
         controller.tick()
@@ -69,7 +69,7 @@ class PlaybackOsdControllerTest {
 
     @Test
     fun `first Enter while hidden only reveals, does not toggle`() {
-        clock.nowMs += 5_000L
+        clock.nowMs += 4_000L
         controller.tick()
         assertFalse(controller.isVisible)
 
@@ -118,7 +118,7 @@ class PlaybackOsdControllerTest {
 
         controller.setPinned(false)
 
-        clock.nowMs += 4_999L
+        clock.nowMs += 3_999L
         controller.tick()
         assertTrue("unpinning should grant a fresh idle window, not reuse the already-overdue one", controller.isVisible)
 
@@ -148,7 +148,7 @@ class PlaybackOsdControllerTest {
 
         controller.onPausedChanged(false)
 
-        clock.nowMs += 4_999L
+        clock.nowMs += 3_999L
         controller.tick()
         assertTrue("resume should grant a fresh idle window, not reuse the already-overdue one", controller.isVisible)
 

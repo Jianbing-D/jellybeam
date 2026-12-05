@@ -1,20 +1,26 @@
 package tv.jellybeam.ui.library
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -36,13 +42,14 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.LocalRemoteTargets
+import tv.jellybeam.TvDesign
+import tv.jellybeam.ui.common.PILL_SHAPE
+import tv.jellybeam.ui.common.tvControlLift
 import tv.jellybeam.ui.focus.LocalFocusGate
 import tv.jellybeam.ui.focus.FocusMemory
 import tv.jellybeam.ui.focus.placeByKeys
@@ -52,11 +59,9 @@ import tv.jellybeam.ui.nav.OwnDrawerLeft
 /** docs/16-library-sort-filter.md §4.4: rail column width, wide enough that `1h30` never clips. */
 internal val RAIL_WIDTH = 64.dp
 
-/** Focus pill size, drawn inside the entry (`.border`) rather than the outset
- * [tv.jellybeam.ui.cards.focusRing] so it can't overlap neighbors.
- */
-private val RAIL_RING_WIDTH = 48.dp
-private val RAIL_RING_HEIGHT = 22.dp
+private val RAIL_PILL_WIDTH = 48.dp
+private val RAIL_PILL_HEIGHT = 22.dp
+private val RAIL_SHAPE = RoundedCornerShape(TvDesign.PanelRadius)
 
 /** Same Enter/D-pad-center pair every Select-style key check in this app uses. */
 private val RAIL_SELECT_KEYS = setOf(Key.DirectionCenter, Key.Enter)
@@ -88,7 +93,6 @@ internal fun IndexRail(
 ) {
     val focusGate = LocalFocusGate.current
     val scope = rememberCoroutineScope()
-    val accent = LocalAccent.current
     var railFocused by remember { mutableStateOf(false) }
     // docs/16 §4.4: a repeat retargets the in-flight load+scroll job; it loops until its last read
     // matches the newest target, and only that target scrolls the grid.
@@ -101,6 +105,20 @@ internal fun IndexRail(
     // §4.4: the entry containing the first visible grid item is Panna when unfocused.
     val current by remember(entries, focusedIndex) {
         derivedStateOf { IndexRailModel.entryIndexForOffset(entries, focusedIndex() ?: gridState.firstVisibleItemIndex) }
+    }
+    val railList = rememberLazyListState()
+    val shownIndex = if (railFocused) railIndex else current
+    LaunchedEffect(entries, shownIndex) {
+        if (shownIndex !in entries.indices) return@LaunchedEffect
+        val layout = railList.layoutInfo
+        val item = layout.visibleItemsInfo.firstOrNull { it.index == shownIndex }
+        when {
+            item == null -> railList.scrollToItem((shownIndex - layout.visibleItemsInfo.size / 2).coerceAtLeast(0))
+            item.offset < 0 -> railList.scrollBy(item.offset.toFloat())
+            item.offset + item.size > layout.viewportEndOffset - layout.afterContentPadding ->
+                railList.scrollBy((item.offset + item.size - layout.viewportEndOffset + layout.afterContentPadding).toFloat())
+            else -> Unit
+        }
     }
 
     // docs/16 §4.4: Left from the rail focuses the entry's first poster, so the drawer's
@@ -162,6 +180,8 @@ internal fun IndexRail(
         modifier = modifier
             .fillMaxHeight()
             .width(RAIL_WIDTH)
+            .background(JellybeamTheme.GlassSurface, RAIL_SHAPE)
+            .border(1.dp, JellybeamTheme.GlassBorder, RAIL_SHAPE)
             .focusRequester(railRequester)
             .onFocusChanged { railFocused = it.hasFocus }
             .onPreviewKeyEvent { event ->
@@ -188,43 +208,42 @@ internal fun IndexRail(
             }
             .focusable(),
     ) {
-        Column(
-            modifier = Modifier.fillMaxHeight(),
-            verticalArrangement = Arrangement.SpaceEvenly,
+        LazyColumn(
+            state = railList,
+            modifier = Modifier.fillMaxHeight().fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            contentPadding = PaddingValues(vertical = 6.dp),
+            userScrollEnabled = false,
         ) {
-            entries.forEachIndexed { index, entry ->
+            itemsIndexed(entries) { index, entry ->
                 val focusedHere = railFocused && index == railIndex
-                // docs/16 §4.4: an empty entry reads as disabled (HairlineStrong).
+                val activeHere = index == current && entry.count != 0
                 val color = when {
                     entry.count == 0 -> JellybeamTheme.HairlineStrong
-                    focusedHere -> accent.accentInk
-                    !railFocused && index == current -> JellybeamTheme.Panna
+                    focusedHere -> JellybeamTheme.Notte
+                    activeHere -> JellybeamTheme.Panna
                     else -> JellybeamTheme.Grigio
                 }
-                // weight(1f), not a fixed height: the Name rail has 27 entries sharing it equally.
+                val fill = when {
+                    focusedHere -> JellybeamTheme.Panna
+                    activeHere -> JellybeamTheme.GlassSelected
+                    else -> JellybeamTheme.GlassSurface
+                }
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                        .width(RAIL_PILL_WIDTH)
+                        .height(RAIL_PILL_HEIGHT)
+                        .tvControlLift(focusedHere, PILL_SHAPE)
+                        .then(if (activeHere || focusedHere) Modifier.background(fill, PILL_SHAPE) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
-                    // Ring drawn inside the entry (`.border`), not the outset `focusRing`, so it
-                    // can't overlap neighbors on this 64dp-wide stacked column.
-                    Box(
-                        modifier = Modifier
-                            .width(RAIL_RING_WIDTH)
-                            .heightIn(max = RAIL_RING_HEIGHT)
-                            .fillMaxHeight()
-                            .let { if (focusedHere) it.border(2.dp, accent.accentInk, RoundedCornerShape(50)) else it },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BasicText(
-                            text = entry.label,
-                            maxLines = 1,
-                            softWrap = false,
-                            style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = color, fontSize = 12.sp),
-                        )
-                    }
+                    BasicText(
+                        text = entry.label,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = color, fontSize = TvDesign.Caption),
+                    )
                 }
             }
         }

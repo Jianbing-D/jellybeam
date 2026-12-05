@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="detail_play_live">播放直播</string>
+    <string name="settings_appearance_sounds_title">导航按键音效</string>
+    <string name="settings_appearance_sounds_desc">使用遥控器移动焦点或确认操作时播放轻柔提示音。</string>
+</resources>

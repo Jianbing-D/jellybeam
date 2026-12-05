@@ -31,6 +31,7 @@ private const val DISCOVER_DEBOUNCE_MS = 700L
 data class SearchUiState(
     val query: String = "",
     val isSearching: Boolean = false,
+    val libraryUnavailable: Boolean = false,
     val results: List<Card> = emptyList(),
     val discover: DiscoverSection = DiscoverSection.Hidden,
     /** Seerr is connected, so the empty hint names Discover too. */
@@ -62,7 +63,8 @@ class SearchViewModel(private val gateway: CoreGateway) : ViewModel() {
     private val _state = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
 
-    private val queryChanges = MutableStateFlow("")
+    private data class Input(val text: String, val revision: Long)
+    private val queryChanges = MutableStateFlow(Input("", 0))
 
     private var nextGeneration = 0
     private var latestGeneration = 0
@@ -82,17 +84,18 @@ class SearchViewModel(private val gateway: CoreGateway) : ViewModel() {
     init {
         queryChanges
             .debounce(QUERY_DEBOUNCE_MS)
-            .onEach { query -> dispatchSearch(query) }
+            .onEach { dispatchSearch(it.text) }
             .launchIn(viewModelScope)
         queryChanges
             .debounce(DISCOVER_DEBOUNCE_MS)
-            .onEach { query -> dispatchDiscover(query) }
+            .onEach { dispatchDiscover(it.text) }
             .launchIn(viewModelScope)
     }
 
     fun onQueryChange(query: String) {
-        _state.update { it.copy(query = query) }
-        queryChanges.value = query
+        if (query == _state.value.query) return
+        _state.update { it.copy(query = query, results = emptyList(), isSearching = query.isNotBlank(), libraryUnavailable = false) }
+        queryChanges.value = Input(query, queryChanges.value.revision + 1)
         // "Searching" at once, so the section never shows another query's cards; returning to the
         // answered query restores its answer, since the query flow may not re-emit an equal value.
         val answer = lastAnswer
@@ -102,6 +105,10 @@ class SearchViewModel(private val gateway: CoreGateway) : ViewModel() {
             answer != null && answer.first == query.trim() && answer.second is DiscoverSection.Results -> cancelDiscover(answer.second)
             else -> publishDiscover(DiscoverSection.Searching)
         }
+    }
+
+    fun retryLibrary() {
+        if (_state.value.libraryUnavailable) dispatchSearch(_state.value.query)
     }
 
     /** Follows MainActivity's Discover connection state (docs/14 drawer gate). */
@@ -126,12 +133,13 @@ class SearchViewModel(private val gateway: CoreGateway) : ViewModel() {
             return
         }
 
-        _state.update { it.copy(isSearching = true) }
+        _state.update { it.copy(isSearching = true, libraryUnavailable = false) }
         viewModelScope.launch {
-            val results = gateway.search(query, SEARCH_LIMIT)
-            if (generation == latestGeneration) {
+            val answer = runCatchingCancellable { gateway.search(query, SEARCH_LIMIT) }
+            if (generation == latestGeneration && _state.value.query == query) {
+                val results = answer.getOrDefault(emptyList())
                 val searched = searchedKinds(gateway.viewsState.value)
-                _state.update { it.copy(isSearching = false, results = results, discover = displayed(discoverRaw, results), searched = searched) }
+                _state.update { it.copy(isSearching = false, libraryUnavailable = answer.isFailure, results = results, discover = displayed(discoverRaw, results), searched = searched) }
             }
         }
     }
@@ -153,7 +161,7 @@ class SearchViewModel(private val gateway: CoreGateway) : ViewModel() {
         discoverJob = viewModelScope.launch {
             val answer = runCatchingCancellable { gateway.seerrSearch(query, 1).cards }
                 .fold({ DiscoverSection.Results(it) }, { DiscoverSection.Unavailable })
-            if (generation != discoverGeneration) return@launch
+            if (generation != discoverGeneration || _state.value.query.trim() != query) return@launch
             lastAnswer = query to answer
             publishDiscover(answer)
         }

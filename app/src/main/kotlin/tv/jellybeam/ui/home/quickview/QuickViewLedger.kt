@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.home.quickview
 
+import tv.jellybeam.TvDesign
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +32,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
 import tv.jellybeam.i18n.uppercaseUi
 import tv.jellybeam.ui.cards.focusRing
@@ -129,14 +129,13 @@ private fun LibraryRow(env: QvEnv, lib: LibrarySummary) {
     val strings = env.strings
     val target = libKey(lib.view.id)
     val focused by env.rememberFocused(target)
-    val accent = LocalAccent.current
-    val shape = RoundedCornerShape(12.px)
+    val shape = RoundedCornerShape(TvDesign.ControlRadius)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(92.px)
             .qvTarget(env, target) { env.actions.onLibrary(lib) }
-            .focusRing(focused, cornerRadius = 12.px, color = accent.accentSheen)
+            .focusRing(focused, cornerRadius = TvDesign.ControlRadius, color = TvDesign.FocusRingColor)
             .then(if (focused) Modifier.background(JellybeamTheme.SurfacePanel, shape) else Modifier.drawBehind { drawLine(JellybeamTheme.Hairline, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx()) })
             .padding(horizontal = 28.px),
         verticalAlignment = Alignment.CenterVertically,

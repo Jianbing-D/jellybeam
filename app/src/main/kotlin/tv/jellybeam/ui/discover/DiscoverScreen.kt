@@ -7,13 +7,11 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -34,46 +32,44 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.ui.cards.POSTER_CELL_WIDTH
 import tv.jellybeam.ui.cards.ShelfEntry
 import tv.jellybeam.ui.cards.rememberShelfBringIntoViewSpec
-import tv.jellybeam.ui.cards.rememberSkeletonPulseAlpha
 import tv.jellybeam.ui.common.ActiveWhileTop
+import tv.jellybeam.ui.common.archivo
 import tv.jellybeam.ui.focus.FocusMemory
 import tv.jellybeam.ui.focus.FocusRestorer
 import tv.jellybeam.ui.focus.LocalFocusGate
 import tv.jellybeam.ui.focus.LocalFocusSeat
 import tv.jellybeam.ui.focus.asFocusTarget
 import tv.jellybeam.ui.focus.focusKey
+import tv.jellybeam.ui.focus.latestBringIntoView
 import tv.jellybeam.ui.focus.rememberFocusMemory
 import tv.jellybeam.ui.focus.rememberRefreshRestoreOwner
 import tv.jellybeam.ui.focus.restoreNow
 import tv.jellybeam.ui.focus.restoreOnRefresh
+import tv.jellybeam.ui.focus.ringClearBringIntoViewSpec
 import tv.jellybeam.ui.nav.LocalDrawerFocusCoordinator
-import tv.jellybeam.ui.settings.SettingsChip
+import tv.jellybeam.ui.search.SearchGlyph
 import uniffi.jellybeam_core.SeerrBrowseKind
 import uniffi.jellybeam_core.SeerrHomeRow
 import uniffi.jellybeam_core.SeerrMediaType
 
-private val PAGE_MARGIN = 32.dp
-private val CELL_GAP = 12.dp
+private val PAGE_MARGIN = TvDesign.SafeHorizontal
 
 /** Focus-key prefix for the top action-chip row -- never collides with a real shelf's own
  * `"shelf:<rowId>/card:<key>"` key (row ids come from Rust: `"trending"`, `"movies"`, etc). */
@@ -111,6 +107,9 @@ fun DiscoverScreen(
     val tvLabel = stringResource(R.string.discover_chip_tv)
 
     val memory = rememberFocusMemory()
+    val shelfScroll = rememberScrollState()
+    val density = LocalDensity.current
+    val verticalRingSpec = remember(density) { ringClearBringIntoViewSpec(with(density) { TvBrowseFocusClearance.toPx() }) }
 
     // Search chip keeps a plain requester only for the fresh-entry fallback (§2 rule 3).
     val chipSearchRequester = remember { FocusRequester() }
@@ -192,37 +191,41 @@ fun DiscoverScreen(
             .fillMaxSize()
             .background(JellybeamTheme.Notte)
             .onFocusChanged { discoverHasFocus = it.hasFocus }
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 32.dp),
+            .focusGroup(),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = PAGE_MARGIN, vertical = 24.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        BasicText(
+            text = stringResource(R.string.drawer_discover),
+            modifier = Modifier.padding(start = PAGE_MARGIN, end = PAGE_MARGIN, top = TvDesign.SafeVertical, bottom = TvDesign.RowGap),
+            style = archivo(JellybeamTheme.Panna, TvDesign.Title, FontWeight.Bold),
+        )
+        FlowRow(
+            modifier = Modifier.padding(start = PAGE_MARGIN, end = PAGE_MARGIN, bottom = TvDesign.RowItemGap),
+            horizontalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
+            verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
         ) {
-            SettingsChip(
+            TvBrowseChip(
                 label = stringResource(R.string.discover_chip_search),
                 selected = false,
                 onSelect = onOpenSearch,
+                primary = true,
+                glyph = SearchGlyph,
                 modifier = Modifier
                     .focusKey(memory, CHIP_ID_SEARCH)
                     .focusRequester(chipSearchRequester),
             )
-            ChipGap()
-            SettingsChip(
+            TvBrowseChip(
                 label = stringResource(R.string.discover_chip_my_requests),
                 selected = false,
                 onSelect = onOpenMyRequests,
                 modifier = Modifier.focusKey(memory, CHIP_ID_MY_REQUESTS),
             )
-            ChipGap()
-            SettingsChip(
+            TvBrowseChip(
                 label = moviesLabel,
                 selected = false,
                 onSelect = { onOpenGrid(SeerrBrowseKind.MOVIES, moviesLabel, null, null) },
                 modifier = Modifier.focusKey(memory, CHIP_ID_MOVIES),
             )
-            ChipGap()
-            SettingsChip(
+            TvBrowseChip(
                 label = tvLabel,
                 selected = false,
                 onSelect = { onOpenGrid(SeerrBrowseKind.TV, tvLabel, null, null) },
@@ -230,36 +233,45 @@ fun DiscoverScreen(
             )
         }
 
-        when {
-            state.isLoading -> DiscoverHomeSkeleton()
-            state.notConfigured -> DiscoverMessage(stringResource(R.string.discover_not_configured))
-            state.error != null -> DiscoverErrorMessage(state.error!!, onRetry = viewModel::retry)
-            state.rows.isEmpty() -> DiscoverMessage(stringResource(R.string.discover_empty))
-            else -> Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                state.rows.forEach { row ->
-                    // Keyed by row id: the Watchlist shelf coming or going must not hand a shelf's slot state to its neighbour.
-                    key(row.id) {
-                        if (row.cards.isNotEmpty()) {
-                            val listState = shelfListStates.getOrPut(row.id) { LazyListState() }
-                            DiscoverShelf(
-                                row = row,
-                                listState = listState,
-                                onOpenDetail = onOpenDetail,
-                                memory = memory,
-                            )
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                state.isLoading -> TvBrowseStatus(
+                    text = stringResource(R.string.home_loading), loading = true, modifier = Modifier.fillMaxSize(),
+                )
+                state.notConfigured -> DiscoverMessage(stringResource(R.string.discover_not_configured))
+                state.error != null -> DiscoverErrorMessage(
+                    text = state.error!!,
+                    onRetry = {
+                        chipSearchRequester.requestFocus()
+                        viewModel.retry()
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                state.rows.isEmpty() -> DiscoverMessage(stringResource(R.string.discover_empty))
+                else -> CompositionLocalProvider(LocalBringIntoViewSpec provides verticalRingSpec) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(shelfScroll).latestBringIntoView(shelfScroll).padding(bottom = TvDesign.SafeVertical),
+                        verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
+                    ) {
+                        state.rows.forEach { row ->
+                            // A changing Watchlist shelf must not hand its state to a neighbour.
+                            key(row.id) {
+                                if (row.cards.isNotEmpty()) {
+                                    val listState = shelfListStates.getOrPut(row.id) { LazyListState() }
+                                    DiscoverShelf(
+                                        row = row,
+                                        listState = listState,
+                                        onOpenDetail = onOpenDetail,
+                                        memory = memory,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
-}
-
-/** A plain horizontal gap between action chips -- this row is short and fixed, not worth a
- * `FlowRow`/`Arrangement.spacedBy` retrofit. */
-@Composable
-private fun ChipGap() {
-    Box(modifier = Modifier.size(12.dp))
 }
 
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -273,19 +285,19 @@ private fun DiscoverShelf(
     var focusedIndex by remember(row.id) { mutableStateOf<Int?>(null) }
     val shelfEntry = remember(row.id) { ShelfEntry() }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column {
         BasicText(
             text = row.title,
             modifier = Modifier.padding(horizontal = PAGE_MARGIN),
-            style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = 17.sp),
+            style = archivo(JellybeamTheme.Panna, TvDesign.Section, FontWeight.Bold),
         )
         // Pins the focused item at PAGE_MARGIN when scrolled, matching this row's unscrolled
         // contentPadding.
         CompositionLocalProvider(LocalBringIntoViewSpec provides rememberShelfBringIntoViewSpec(startMargin = PAGE_MARGIN)) {
             LazyRow(
                 state = listState,
-                horizontalArrangement = Arrangement.spacedBy(CELL_GAP),
-                contentPadding = PaddingValues(horizontal = PAGE_MARGIN),
+                horizontalArrangement = Arrangement.spacedBy(TvDesign.RowItemGap),
+                contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = TvDesign.RowGap),
                 // docs/15 §2: Up/Down into a shelf lands on its first visible card, not the one spatially nearest.
                 modifier = Modifier
                     .focusProperties { enter = { shelfEntry.target(memory, listState, row.cards.size) } }
@@ -323,23 +335,3 @@ private fun DiscoverShelf(
     }
 }
 
-/** [tv.jellybeam.ui.home.HomeScreen]'s loading-skeleton philosophy (shaped, pulsing placeholder)
- * reduced to a few pulsing shelf-sized blocks, no hero. */
-@Composable
-private fun DiscoverHomeSkeleton() {
-    val pulseAlpha = rememberSkeletonPulseAlpha()
-    Column(
-        modifier = Modifier.padding(horizontal = PAGE_MARGIN),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        repeat(3) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(POSTER_CELL_WIDTH * 1.5f)
-                    .graphicsLayer { alpha = pulseAlpha.value }
-                    .background(JellybeamTheme.SurfaceRaised),
-            )
-        }
-    }
-}

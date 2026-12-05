@@ -38,12 +38,11 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.i18n.rememberUiStrings
 import tv.jellybeam.i18n.uppercaseUi
 import tv.jellybeam.player.music.EnqueueMode
@@ -339,7 +338,7 @@ private fun ColumnScope.AllPlaylistsLevel(target: MusicMenuTarget, load: Playlis
     val lists = (load as? PlaylistsLoad.Ready)?.playlists.orEmpty()
     PanelTitle(kicker(stringResource(R.string.music_all_playlists), back = true), target.card.name)
     Box(Modifier.height(15.dp))
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 8.dp)) {
         if (lists.isEmpty()) {
             // Keeps the trap's focus while the list loads or when it can't be read.
             PanelActionRow(stringResource(R.string.music_new_playlist), subtext = null, gutter = true, focusRequester = first, onSelect = controls.enterNewPlaylist)
@@ -426,7 +425,7 @@ private fun ColumnScope.NewPlaylistFields(
             adds,
             Modifier.padding(horizontal = 28.dp),
             maxLines = 2,
-            style = archivo(JellybeamTheme.Grigio, 11.sp, androidx.compose.ui.text.font.FontWeight.Normal),
+            style = archivo(JellybeamTheme.Grigio, TvDesign.Caption, androidx.compose.ui.text.font.FontWeight.Normal),
         )
     }
     Box(Modifier.height(12.dp))
@@ -451,5 +450,5 @@ private fun ColumnScope.NewPlaylistFields(
 @Composable
 private fun kicker(label: String, back: Boolean) = buildAnnotatedString {
     if (back) withStyle(SpanStyle(color = JellybeamTheme.HairlineStrong)) { append("◂ ") }
-    withStyle(SpanStyle(color = LocalAccent.current.accentInk)) { append(label.uppercaseUi()) }
+    withStyle(SpanStyle(color = JellybeamTheme.Panna2)) { append(label.uppercaseUi()) }
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -45,10 +46,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -56,6 +56,8 @@ import kotlinx.coroutines.launch
 import tv.jellybeam.AppForeground
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
+import tv.jellybeam.ui.common.archivo
 import tv.jellybeam.ui.focus.requestFocusUntilSuccess
 import tv.jellybeam.ui.music.formatTrackTime
 import uniffi.jellybeam_core.CoreException
@@ -386,11 +388,11 @@ internal fun PatternPad(
             ) {
                 holder.entered.forEachIndexed { index, _ -> key(index) { PadDot(ink) } }
             }
-            Box(Modifier.width(520.dp).height(40.dp), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.width(520.dp).heightIn(min = 40.dp), contentAlignment = Alignment.TopCenter) {
                 line?.let {
                     BasicText(
                         it,
-                        style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 14.sp, textAlign = TextAlign.Center),
+                        style = archivo(JellybeamTheme.Grigio, TvDesign.Body, weight = FontWeight.Normal).copy(textAlign = TextAlign.Center),
                     )
                 }
             }

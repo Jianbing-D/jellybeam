@@ -6,6 +6,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,14 +19,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -35,7 +42,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -45,14 +51,20 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.LocalDate
@@ -65,13 +77,25 @@ import kotlinx.coroutines.launch
 import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.i18n.rememberUiStrings
+import tv.jellybeam.nav.CHANNEL_GRID
+import tv.jellybeam.nav.COUNTRY_GRID
+import tv.jellybeam.ui.cards.ArtBox
+import tv.jellybeam.ui.cards.CardArtImage
 import tv.jellybeam.ui.cards.CardFormatting
+import tv.jellybeam.ui.cards.CardTitleText
 import tv.jellybeam.ui.cards.CollectionStackCard
 import tv.jellybeam.ui.cards.PosterCard
 import tv.jellybeam.ui.common.ActiveWhileTop
 import tv.jellybeam.ui.detail.CollectionFormatting
 import tv.jellybeam.ui.cards.PreloadOnDwell
+import tv.jellybeam.ui.cards.renditionAspect
+import tv.jellybeam.ui.common.archivo
+import tv.jellybeam.ui.discover.TvBrowseColumnGap
+import tv.jellybeam.ui.discover.TvBrowseFocusClearance
+import tv.jellybeam.ui.discover.TvBrowseRowGap
+import tv.jellybeam.ui.discover.TvBrowseStatus
 import tv.jellybeam.ui.focus.LocalFocusGate
 import tv.jellybeam.ui.focus.FocusRestorer
 import tv.jellybeam.ui.focus.RefreshRestoreOwner
@@ -84,25 +108,23 @@ import tv.jellybeam.ui.focus.restoreOnRefresh
 import tv.jellybeam.ui.focus.restoreNow
 import tv.jellybeam.ui.focus.rememberFocusMemory
 import tv.jellybeam.ui.focus.requestFocusWithRetry
+import tv.jellybeam.ui.focus.ringClearBringIntoViewSpec
 import tv.jellybeam.ui.nav.LocalDrawerFocusCoordinator
 import uniffi.jellybeam_core.Card
 import uniffi.jellybeam_core.GridCounts
 import uniffi.jellybeam_core.GridFilters
 import uniffi.jellybeam_core.GridSort
+import uniffi.jellybeam_core.ImageKind
 import uniffi.jellybeam_core.StatusFilter
 import uniffi.jellybeam_core.ViewKind
 import uniffi.jellybeam_core.ViewSnapshot
 import uniffi.jellybeam_core.WatchedFilter
 
 /** Shared with [ChannelFolderList]: both title blocks use the same horizontal margin. */
-internal val PAGE_MARGIN = 32.dp
+internal val PAGE_MARGIN = TvDesign.SafeHorizontal
 
-/** 8 columns at a 12dp gap puts the cell width at ~101dp on the reference 896dp-wide viewport;
- * [CELL_WIDTH_MIN] is set just under that so it floors smaller windows.
- */
-private val CELL_GAP = 12.dp
-private val CELL_WIDTH_MIN = 100.dp
 private val CELL_WIDTH_MAX = 220.dp
+private const val LIVE_GRID_COLUMNS = 4
 
 /** docs/16 §4: how long focus must rest on a poster before the header readout follows it. */
 private const val READOUT_REST_MS = 150L
@@ -110,15 +132,8 @@ private const val READOUT_REST_MS = 150L
 /** The grid is homogeneous, so one fixed contentType covers every cell. */
 private const val CONTENT_TYPE_POSTER = "poster"
 
-/** docs/16 §4.1: title padding shrinks on a [ViewSnapshot.supportsSortFilter] library so
- * title+summary occupy about the old title-only block height plus the summary line.
- */
-private val TITLE_TOP_PADDING_COMPACT = 16.dp
-private val SUMMARY_TOP_PADDING = 4.dp
-private val SUMMARY_BOTTOM_PADDING = 16.dp
-
-/** docs/16 §4.1: the summary line's separator padding. */
-private val SUMMARY_SEPARATOR_HPADDING = 12.dp
+// The readout is drawn inside this header, not over the first poster row.
+private val SORTABLE_HEADER_HEIGHT = 110.dp
 
 /** docs/16 §4.3: the Ends by deadline the core still applies; one at or before [nowMs] is ignored there, so it is no filter here. */
 internal fun GridFilters.liveEndsBy(nowMs: Long): Long? = endsByMs?.takeIf { it > nowMs }
@@ -131,8 +146,7 @@ internal fun GridFilters.isAnyActive(nowMs: Long): Boolean =
 
 /**
  * A `ViewKind.LIBRARY` view's full poster grid (docs/07 §3): title shows the server-configured
- * name verbatim, `GridCells.Fixed(8)`, cell width clamped into [[CELL_WIDTH_MIN],
- * [CELL_WIDTH_MAX]]dp.
+ * name verbatim. Live country/channel grids use wider artwork and fewer columns.
  *
  * docs/16-library-sort-filter.md: a [ViewSnapshot.supportsSortFilter] library (Movies/TV Shows)
  * additionally gets a summary line under the title ([LibrarySummaryLine]), a sort/filter strip
@@ -140,7 +154,7 @@ internal fun GridFilters.isAnyActive(nowMs: Long): Boolean =
  * that Right from the last column opens ([IndexRail]). Every other `LIBRARY` view keeps the plain
  * grid.
  *
- * Any other [ViewKind] (both [ViewKind.isLive]) is diverted to [ChannelFolderList] instead: a
+ * Other live views are diverted to [ChannelFolderList] instead: a
  * plugin channel's recordings have no art, no runtime, and mostly identical names.
  *
  * [isTop] is [tv.jellybeam.MainActivity]'s `JellybeamRoot`/`RetainedScreenLayer` wiring,
@@ -159,6 +173,7 @@ internal fun GridFilters.isAnyActive(nowMs: Long): Boolean =
  * same as a becoming-top return. The index rail does not compress while the strip is
  * open/closing.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
     view: ViewSnapshot,
@@ -172,7 +187,8 @@ fun LibraryScreen(
     val focusGate = LocalFocusGate.current
     val state by viewModel.state.collectAsState()
 
-    if (view.kind != ViewKind.LIBRARY && view.collectionType !in setOf(tv.jellybeam.nav.COUNTRY_GRID, tv.jellybeam.nav.CHANNEL_GRID)) {
+    val isLiveGrid = view.collectionType == COUNTRY_GRID || view.collectionType == CHANNEL_GRID
+    if (view.kind != ViewKind.LIBRARY && !isLiveGrid) {
         ChannelFolderList(
             view = view,
             state = state,
@@ -182,6 +198,7 @@ fun LibraryScreen(
         )
         return
     }
+    val gridColumns = if (isLiveGrid) LIVE_GRID_COLUMNS else GRID_COLUMNS
 
     var focusedIndex by remember { mutableStateOf<Int?>(null) }
     // docs/16 §4: the readout follows the poster focus has rested on for [READOUT_REST_MS]; a step
@@ -226,10 +243,10 @@ fun LibraryScreen(
     }
 
     // Request the next page when focus/scroll enters the last three loaded rows.
-    LaunchedEffect(gridState, state.items.size, state.hasMore) {
+    LaunchedEffect(gridState, state.items.size, state.hasMore, gridColumns) {
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
             .distinctUntilChanged()
-            .filter { it >= state.items.size - GRID_COLUMNS * 3 }
+            .filter { it >= state.items.size - gridColumns * 3 }
             .collect { viewModel.loadNextPage() }
     }
 
@@ -386,7 +403,6 @@ fun LibraryScreen(
             stripOpen = true
             requestFocusWithRetry(focusGate) {
                 activeSortChipRequester.requestFocus()
-                true
             }
         }
     }
@@ -413,7 +429,7 @@ fun LibraryScreen(
                     }
                     val rows = GridPaging.fullyVisibleRows(
                         visible,
-                        GRID_COLUMNS,
+                        gridColumns,
                         layoutInfo.viewportStartOffset,
                         layoutInfo.viewportEndOffset,
                     )
@@ -421,7 +437,7 @@ fun LibraryScreen(
                     val target = GridPaging.targetIndex(
                         current = current,
                         itemCount = state.items.size,
-                        columns = GRID_COLUMNS,
+                        columns = gridColumns,
                         rows = rows,
                         forward = GridPaging.isForward(event.key),
                     )
@@ -429,7 +445,7 @@ fun LibraryScreen(
                         val card = state.items[target]
                         pagingJob?.cancel()
                         pagingJob = pagingScope.launch {
-                            gridState.scrollToItem(GridPaging.rowStart(target, GRID_COLUMNS))
+                            gridState.scrollToItem(GridPaging.rowStart(target, gridColumns))
                             // The target row may have just entered composition -- retry across a
                             // few frames.
                             requestFocusWithRetry(focusGate) {
@@ -443,7 +459,7 @@ fun LibraryScreen(
                 // origin poster and sort/filters so [closeStrip] can tell if the grid moved.
                 if (view.supportsSortFilter && event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp && !stripOpen) {
                     val idx = focusedIndex
-                    if (idx != null && idx < GRID_COLUMNS) {
+                    if (idx != null && idx in state.items.indices && idx < gridColumns) {
                         stripOriginKey = "card:${state.items[idx].id}"
                         stripOriginSort = state.sort
                         stripOriginFilters = state.filters
@@ -451,7 +467,6 @@ fun LibraryScreen(
                         scope.launch {
                             requestFocusWithRetry(focusGate) {
                                 activeSortChipRequester.requestFocus()
-                                true
                             }
                         }
                         return@onPreviewKeyEvent true
@@ -461,7 +476,7 @@ fun LibraryScreen(
                 // entry containing the focused poster.
                 if (view.supportsSortFilter && event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
                     val idx = focusedIndex
-                    if (idx != null && (idx % GRID_COLUMNS == GRID_COLUMNS - 1 || idx == state.items.lastIndex)) {
+                    if (idx != null && idx in state.items.indices && (idx % gridColumns == gridColumns - 1 || idx == state.items.lastIndex)) {
                         railOriginKey = "card:${state.items[idx].id}"
                         railIndex = IndexRailModel.entryIndexForOffset(railEntries, idx)
                         railRequester.requestFocus()
@@ -471,29 +486,47 @@ fun LibraryScreen(
                 false
             },
     ) {
-        val availableWidth = maxWidth - PAGE_MARGIN * 2 - CELL_GAP * (GRID_COLUMNS - 1) -
-            (if (view.supportsSortFilter) RAIL_WIDTH else 0.dp)
-        val cellWidth = (availableWidth / GRID_COLUMNS).coerceIn(CELL_WIDTH_MIN, CELL_WIDTH_MAX)
+        val indexRailVisible = view.supportsSortFilter && state.items.isNotEmpty()
+        val gridEndPadding = if (indexRailVisible) TvBrowseColumnGap else PAGE_MARGIN
+        val availableWidth = maxWidth - PAGE_MARGIN - gridEndPadding - TvBrowseColumnGap * (gridColumns - 1) -
+            (if (indexRailVisible) RAIL_WIDTH + PAGE_MARGIN else 0.dp)
+        val cellWidth = (availableWidth / gridColumns).coerceIn(1.dp, CELL_WIDTH_MAX)
         // Request art at the cell's actual displayed width, not a flat 320 oversized for it.
         val density = LocalDensity.current
         val cellImageWidth = remember(cellWidth, density) {
             CardFormatting.bucketedImageWidth(with(density) { cellWidth.roundToPx() })
         }
+        val cellImageUrl: (String, ImageKind, String) -> String? = remember(cellImageWidth) {
+            { itemId, kind, tag -> AppGraph.gateway.imageUrl(itemId, kind, tag, cellImageWidth) }
+        }
+        val ringSpec = remember(density) { ringClearBringIntoViewSpec(with(density) { TvBrowseFocusClearance.toPx() }) }
         // docs/16 §4.4: the rail's top padding, so its labels stay level with the grid's first
         // row regardless of strip state; must live outside the strip-bearing Column.
         var headerHeight by remember { mutableStateOf(0.dp) }
-        var headerTextWidth by remember { mutableStateOf(0.dp) }
 
         // docs/16 §4/§4.5: identical cell contents/behavior with or without sort/filter chrome,
         // so the Row-plus-rail and plain-grid layouts share one body.
         val posterGrid: @Composable () -> Unit = {
-            LazyVerticalGrid(
+            if (state.items.isEmpty()) {
+                val message = when {
+                    state.isLoading -> R.string.browse_loading_library
+                    state.filters.isAnyActive(System.currentTimeMillis()) -> R.string.library_no_titles_match
+                    else -> R.string.browse_empty_library
+                }
+                TvBrowseStatus(
+                    text = stringResource(message),
+                    modifier = Modifier.fillMaxSize(),
+                    loading = state.isLoading,
+                )
+            } else CompositionLocalProvider(LocalBringIntoViewSpec provides ringSpec) { LazyVerticalGrid(
                 state = gridState,
-                columns = GridCells.Fixed(GRID_COLUMNS),
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(CELL_GAP),
-                verticalArrangement = Arrangement.spacedBy(CELL_GAP),
+                columns = GridCells.Fixed(gridColumns),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = PAGE_MARGIN, top = TvBrowseFocusClearance, end = gridEndPadding, bottom = TvDesign.SafeVertical,
+                ),
+                horizontalArrangement = Arrangement.spacedBy(TvBrowseColumnGap),
+                verticalArrangement = Arrangement.spacedBy(TvBrowseRowGap),
             ) {
                 itemsIndexed(
                     state.items,
@@ -527,7 +560,17 @@ fun LibraryScreen(
                         cellModifier = cellModifier.focusRequester(initialFocusRequester)
                     }
 
-                    if (card.itemType == CollectionFormatting.BOXSET_ITEM_TYPE) {
+                    if (isLiveGrid) {
+                        LiveBrowseCard(
+                            card = card,
+                            isChannel = view.collectionType == CHANNEL_GRID,
+                            isFocused = isFocused,
+                            imageUrl = cellImageUrl,
+                            onClick = { onOpenDetail(card) },
+                            modifier = cellModifier,
+                            width = cellWidth,
+                        )
+                    } else if (card.itemType == CollectionFormatting.BOXSET_ITEM_TYPE) {
                         // docs/07 §Collection card: members load per visible cell, never blocking.
                         val members by remember(card.id) { viewModel.collectionPreview(card.id) }.collectAsState(initial = null)
                         LaunchedEffect(card.id) { viewModel.loadCollectionPreview(card.id) }
@@ -535,7 +578,7 @@ fun LibraryScreen(
                             card = card,
                             members = members,
                             isFocused = isFocused,
-                            imageUrl = { itemId, kind, tag -> AppGraph.gateway.imageUrl(itemId, kind, tag, cellImageWidth) },
+                            imageUrl = cellImageUrl,
                             onClick = { onOpenDetail(card) },
                             modifier = cellModifier,
                             width = cellWidth,
@@ -544,21 +587,21 @@ fun LibraryScreen(
                         PosterCard(
                             card = card,
                             isFocused = isFocused,
-                            imageUrl = { itemId, kind, tag -> AppGraph.gateway.imageUrl(itemId, kind, tag, cellImageWidth) },
+                            imageUrl = cellImageUrl,
                             onClick = { onOpenDetail(card) },
                             modifier = cellModifier,
                             width = cellWidth,
                         )
                     }
                 }
-            }
+            } }
         }
 
         val titleStyle = TextStyle(
             fontFamily = JellybeamTheme.Archivo,
             fontWeight = FontWeight.Bold,
             color = JellybeamTheme.Panna,
-            fontSize = 28.sp,
+            fontSize = TvDesign.Title,
         )
 
         if (view.supportsSortFilter) {
@@ -566,37 +609,37 @@ fun LibraryScreen(
             // title/summary/strip/grid Column rather than below the strip, so opening/closing it
             // never touches the rail's height. [headerHeight] is the rail's top padding, keeping
             // its labels level with the grid's first row on every strip state.
-            Row(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.fillMaxSize().padding(end = if (indexRailVisible) PAGE_MARGIN else 0.dp)) {
                 Column(modifier = Modifier.weight(1f)) {
-                    // docs/16 §4: the readout overlays the header and never sizes it (zIndex keeps its
-                    // overdraw above the strip and grid), so nothing below moves.
-                    Box(modifier = Modifier.fillMaxWidth().zIndex(1f)) {
+                    // The title and summary measure first; the readout can only use the remaining width.
+                    Row(modifier = Modifier.fillMaxWidth().heightIn(min = SORTABLE_HEADER_HEIGHT).onSizeChanged { size ->
+                        headerHeight = with(density) { size.height.toDp() }
+                    }) {
                         Column(
-                            modifier = Modifier.onSizeChanged { size ->
-                                headerHeight = with(density) { size.height.toDp() }
-                                headerTextWidth = with(density) { size.width.toDp() }
-                            },
+                            modifier = Modifier.padding(
+                                start = PAGE_MARGIN, end = TvDesign.RowItemGap, top = TvDesign.SafeVertical, bottom = TvDesign.RowGap,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             BasicText(
                                 text = view.name,
-                                modifier = Modifier.padding(start = PAGE_MARGIN, end = PAGE_MARGIN, top = TITLE_TOP_PADDING_COMPACT),
                                 style = titleStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             LibrarySummaryLine(
                                 counts = state.counts,
                                 sort = state.sort,
                                 filters = state.filters,
                                 noun = view.gridNoun,
-                                modifier = Modifier.padding(start = PAGE_MARGIN, end = PAGE_MARGIN, top = SUMMARY_TOP_PADDING, bottom = SUMMARY_BOTTOM_PADDING),
                             )
                         }
                         // Remembered so a focus step's recomposition doesn't rescan the grid.
                         val readout = remember(restedId, state.items, state.isLoading) { readoutCard(restedId, state.items, state.isLoading) }
                         LibraryReadout(
                             card = readout,
-                            // The title/summary Column wraps its text, so its width is where the readout may start.
-                            startInset = headerTextWidth,
-                            modifier = Modifier.matchParentSize(),
+                            startInset = 0.dp,
+                            modifier = Modifier.weight(1f).height(SORTABLE_HEADER_HEIGHT),
                         )
                     }
 
@@ -618,45 +661,78 @@ fun LibraryScreen(
                         )
                     }
 
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        if (!state.isLoading && state.items.isEmpty() && state.filters.isAnyActive(System.currentTimeMillis())) {
-                            Box(modifier = Modifier.fillMaxWidth().fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-                                BasicText(
-                                    text = stringResource(R.string.library_no_titles_match),
-                                    modifier = Modifier.padding(start = PAGE_MARGIN),
-                                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 16.sp),
-                                )
-                            }
-                        } else {
-                            posterGrid()
-                        }
-                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) { posterGrid() }
                 }
-                IndexRail(
-                    entries = railEntries,
-                    railIndex = railIndex,
-                    onRailIndexChange = { railIndex = it },
-                    focusedIndex = { focusedIndex },
-                    gridState = gridState,
-                    viewModel = viewModel,
-                    memory = memory,
-                    railRequester = railRequester,
-                    isTop = isTop,
-                    originKey = railOriginKey,
-                    columns = GRID_COLUMNS,
-                    modifier = Modifier.fillMaxHeight().padding(top = headerHeight),
-                )
+                if (indexRailVisible) {
+                    IndexRail(
+                        entries = railEntries,
+                        railIndex = railIndex,
+                        onRailIndexChange = { railIndex = it },
+                        focusedIndex = { focusedIndex },
+                        gridState = gridState,
+                        viewModel = viewModel,
+                        memory = memory,
+                        railRequester = railRequester,
+                        isTop = isTop,
+                        originKey = railOriginKey,
+                        columns = gridColumns,
+                        modifier = Modifier.fillMaxHeight().padding(top = headerHeight + TvBrowseFocusClearance, bottom = TvDesign.SafeVertical),
+                    )
+                }
             }
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
                 BasicText(
                     text = view.name,
-                    modifier = Modifier.padding(horizontal = PAGE_MARGIN, vertical = 24.dp),
+                    modifier = Modifier.padding(start = PAGE_MARGIN, end = PAGE_MARGIN, top = TvDesign.SafeVertical, bottom = TvDesign.RowGap),
                     style = titleStyle,
                 )
-                posterGrid()
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) { posterGrid() }
             }
         }
+    }
+}
+
+/** Countries keep scenic artwork; channel poster renditions have a baked-in footer below the logo. */
+@Composable
+private fun LiveBrowseCard(
+    card: Card,
+    isChannel: Boolean,
+    isFocused: Boolean,
+    imageUrl: (String, ImageKind, String) -> String?,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    width: Dp,
+) {
+    val source = CardFormatting.posterArtSource(card)
+    val aspect = renditionAspect(source)
+    Column(
+        modifier = modifier
+            .width(width)
+            .zIndex(if (isFocused) 1f else 0f)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        ArtBox(width = width, height = width * (if (isChannel) 0.625f else 9f / 16f), isFocused = isFocused) {
+            CardArtImage(
+                source = source,
+                imageUrl = imageUrl,
+                itemName = "",
+                contentAlpha = 1f,
+                blurhash = card.blurhash,
+                modifier = Modifier.matchParentSize().then(
+                    if (isChannel && aspect > 1f) Modifier.layout { measurable, constraints ->
+                        // Display the logo area of the source poster, avoiding its preprinted name below.
+                        val posterHeight = (constraints.maxWidth * aspect).toInt().coerceAtLeast(constraints.maxHeight)
+                        val poster = measurable.measure(Constraints.fixed(constraints.maxWidth, posterHeight))
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            poster.place(0, ((constraints.maxHeight - posterHeight) * 0.26f).toInt())
+                        }
+                    } else Modifier,
+                ),
+            )
+        }
+        CardTitleText(card.name, if (isFocused) JellybeamTheme.Panna else JellybeamTheme.Panna2)
     }
 }
 
@@ -668,23 +744,16 @@ private fun LibrarySummaryLine(counts: GridCounts, sort: GridSort, filters: Grid
     val strings = rememberUiStrings()
     val clockLabel = rememberClockLabel()
     val segments = GridSummaryFormat.segments(strings, counts, sort, filters, noun, System.currentTimeMillis(), clockLabel)
-    Row(modifier = modifier) {
-        segments.forEachIndexed { index, segment ->
-            if (index > 0) {
-                BasicText(
-                    text = "│",
-                    modifier = Modifier.padding(horizontal = SUMMARY_SEPARATOR_HPADDING),
-                    style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Grigio, fontSize = 13.sp),
-                )
+    BasicText(
+        text = buildAnnotatedString {
+            segments.forEachIndexed { index, segment ->
+                if (index > 0) withStyle(SpanStyle(color = JellybeamTheme.Grigio)) { append("   │   ") }
+                withStyle(SpanStyle(color = if (index == 0) JellybeamTheme.Panna2 else JellybeamTheme.Panna)) { append(segment) }
             }
-            BasicText(
-                text = segment,
-                style = TextStyle(
-                    fontFamily = JellybeamTheme.MartianMono,
-                    color = if (index == 0) JellybeamTheme.Panna2 else JellybeamTheme.Panna,
-                    fontSize = 13.sp,
-                ),
-            )
-        }
-    }
+        },
+        modifier = modifier,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        style = archivo(JellybeamTheme.Panna2, TvDesign.Caption).copy(fontFamily = JellybeamTheme.MartianMono),
+    )
 }

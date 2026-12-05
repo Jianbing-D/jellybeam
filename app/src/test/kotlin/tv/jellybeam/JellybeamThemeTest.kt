@@ -12,18 +12,21 @@ class JellybeamThemeTest {
 
     @Test
     fun `palette tokens match the design spec`() {
-        assertEquals(Color(0xFF14100D), JellybeamTheme.Notte)
-        assertEquals(Color(0xFF1D1814), JellybeamTheme.Surface)
-        assertEquals(Color(0xFF322A22), JellybeamTheme.Hairline)
-        assertEquals(Color(0xFFF7E9CE), JellybeamTheme.Panna)
-        assertEquals(Color(0xFFC9C0B2), JellybeamTheme.Panna2)
-        assertEquals(Color(0xFF8C8478), JellybeamTheme.Grigio)
+        assertEquals(Color(0xFF0A0B0E), JellybeamTheme.Notte)
+        assertEquals(Color(0xFF15171C), JellybeamTheme.Surface)
+        assertEquals(Color(0xFF42444B), JellybeamTheme.Hairline)
+        assertEquals(Color(0xFFF5F6F8), JellybeamTheme.Panna)
+        assertEquals(Color(0xFFCED1D9), JellybeamTheme.Panna2)
+        assertEquals(Color(0xFFA9AEBB), JellybeamTheme.Grigio)
         assertEquals(Color(0xFFA8CB6B), JellybeamTheme.Pistacchio)
         assertEquals(Color(0xFFC6DE9B), JellybeamTheme.Sheen)
         assertEquals(Color(0xFFE0B45C), JellybeamTheme.Ambra)
-        assertEquals(Color(0xFF261F19), JellybeamTheme.SurfacePanel)
-        assertEquals(JellybeamTheme.Surface, JellybeamTheme.SurfaceRaised)
-        assertEquals(JellybeamTheme.Panna.copy(alpha = 0.45f), JellybeamTheme.PannaTertiary)
+        assertEquals(Color(0xFF272A33), JellybeamTheme.SurfacePanel)
+        assertEquals(Color(0xFF1E2027), JellybeamTheme.SurfaceRaised)
+        assertEquals(JellybeamTheme.Panna.copy(alpha = 0.68f), JellybeamTheme.PannaTertiary)
+        assertEquals(Color.White.copy(alpha = 0.08f), JellybeamTheme.GlassSurface)
+        assertEquals(Color.White.copy(alpha = 0.12f), JellybeamTheme.GlassBorder)
+        assertEquals(Color.White.copy(alpha = 0.16f), JellybeamTheme.GlassSelected)
     }
 
     @Test

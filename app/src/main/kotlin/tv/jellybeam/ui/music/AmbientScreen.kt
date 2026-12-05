@@ -1,7 +1,6 @@
 package tv.jellybeam.ui.music
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
+import tv.jellybeam.TvDesign
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -37,10 +36,11 @@ import tv.jellybeam.ui.cards.ArtSource
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import tv.jellybeam.ui.common.Dissolve
 import tv.jellybeam.ui.common.archivo
 import tv.jellybeam.ui.common.monoStyle
 
-private val AmbientGround = Color(0xFF0B0908)
+private val AmbientGround = JellybeamTheme.LobbyGround
 private val AMBIENT_ART = 200.dp
 private val AMBIENT_TEXT_WIDTH = 280.dp
 private val MASCOT = 150.dp
@@ -78,7 +78,7 @@ internal fun AmbientScreen(drawing: Ambient.Drawing, model: NowPlayingModel, pau
     val face = AmbientFace(model.itemId, model.title, model.artistLine, model.art, drawing.startPoint)
     val paused = drawing.pausedSince != null
     Box(Modifier.fillMaxSize().background(AmbientGround)) {
-        Crossfade(targetState = face, animationSpec = tween(CROSSFADE_MS), label = "ambient") { f ->
+        Dissolve(targetState = face, durationMs = CROSSFADE_MS, label = "ambient") { f ->
             AmbientGroup(f, paused, pausedAtMs, accountEpoch)
         }
     }
@@ -110,7 +110,7 @@ private fun AmbientGroup(face: AmbientFace, paused: Boolean, pausedAtMs: Long, a
             },
     ) {
         Column(Modifier.width(AMBIENT_TEXT_WIDTH)) {
-            Box(Modifier.size(AMBIENT_ART).clip(RoundedCornerShape(2.dp))) {
+            Box(Modifier.size(AMBIENT_ART).clip(RoundedCornerShape(TvDesign.CardRadius))) {
                 SquareArt(face.art, rememberMusicImageUrl(AMBIENT_ART, accountEpoch), face.title, Modifier.matchParentSize())
                 Box(Modifier.matchParentSize().background(ArtVeil))
             }
@@ -135,7 +135,7 @@ private fun AmbientGroup(face: AmbientFace, paused: Boolean, pausedAtMs: Long, a
                     stringResource(R.string.music_paused_at, formatTrackTime(pausedAtMs)).uppercaseUi(),
                     Modifier.padding(top = 14.dp),
                     maxLines = 1,
-                    style = monoStyle(JellybeamTheme.Grigio, 11),
+                    style = monoStyle(JellybeamTheme.Grigio, TvDesign.Caption),
                 )
             }
         }

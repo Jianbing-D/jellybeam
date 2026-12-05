@@ -1,22 +1,21 @@
 package tv.jellybeam.ui.discover
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -28,37 +27,31 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.R
-import tv.jellybeam.ui.focus.FocusMemory
+import tv.jellybeam.TvDesign
 import tv.jellybeam.ui.focus.FocusRestorer
 import tv.jellybeam.ui.focus.asFocusTarget
 import tv.jellybeam.ui.focus.focusKey
 import tv.jellybeam.ui.focus.rememberFocusMemory
+import tv.jellybeam.ui.focus.ringClearBringIntoViewSpec
+import tv.jellybeam.ui.search.SearchGroupHeader
+import tv.jellybeam.ui.search.TvSearchHeader
 import uniffi.jellybeam_core.SeerrMediaType
-import tv.jellybeam.ui.common.JellybeamTextField
 
-private val PAGE_MARGIN = 32.dp
-private val CELL_GAP = 12.dp
-private const val GRID_COLUMNS = 8
-private val CELL_WIDTH_MIN = 100.dp
+private val PAGE_MARGIN = TvDesign.SafeHorizontal
+private const val GRID_COLUMNS = 6
 private val CELL_WIDTH_MAX = 220.dp
 private const val CONTENT_TYPE_POSTER = "poster"
 
 /**
- * [tv.jellybeam.ui.search.SearchScreen]'s recipe copied verbatim (field atop a poster grid, 300ms
- * debounce,
- * generation-guarded, Down-from-field routed to the first result), querying `seerr_search` instead
- * of
- * the local mirror (docs/14). Both use the house [tv.jellybeam.ui.common.JellybeamTextField].
+ * Shares the Search header and D-pad behavior, but queries `seerr_search` instead of the
+ * local mirror (docs/14). Results keep their server order within each media type.
  *
  * docs/15-focus-and-selection.md §2-§5, same shape as [tv.jellybeam.ui.search.SearchScreen]: [memory]
  * keys
@@ -66,6 +59,7 @@ private const val CONTENT_TYPE_POSTER = "poster"
  * `null`.
  * `ready` stays `true` since `state.results` is retained `ViewModel` state.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DiscoverSearchScreen(
     onOpenDetail: (mediaType: SeerrMediaType, tmdbId: Long) -> Unit,
@@ -73,11 +67,12 @@ fun DiscoverSearchScreen(
     viewModel: DiscoverSearchViewModel = viewModel(factory = DiscoverSearchViewModelFactory(AppGraph.gateway)),
 ) {
     val state by viewModel.state.collectAsState()
-    var focusedIndex by remember { mutableStateOf<Int?>(null) }
+    var focusedKey by remember { mutableStateOf<String?>(null) }
     val fieldFocusRequester = remember { FocusRequester() }
     val firstResultRequester = remember { FocusRequester() }
     val memory = rememberFocusMemory()
     val gridState = remember { LazyGridState() }
+    val groups = remember(state.results) { state.results.groupBy { it.mediaType }.entries.toList() }
 
     // docs/15-focus-and-selection.md §5: scroll a not-yet-composed result cell into view by key
     // before
@@ -85,9 +80,16 @@ fun DiscoverSearchScreen(
     memory.scrollTo = scrollTo@{ key ->
         val cardKey = key.removePrefix("result:")
         if (cardKey == key) return@scrollTo false
-        val index = state.results.indexOfFirst { seerrCardKey(it.mediaType, it.tmdbId) == cardKey }
-        if (index >= 0) gridState.scrollToItem(index)
-        index >= 0
+        var offset = 0
+        for ((_, cards) in groups) {
+            val index = cards.indexOfFirst { seerrCardKey(it.mediaType, it.tmdbId) == cardKey }
+            if (index >= 0) {
+                gridState.scrollToItem(offset + 1 + index) // One full-span header per type.
+                return@scrollTo true
+            }
+            offset += 1 + cards.size
+        }
+        false
     }
 
     FocusRestorer(
@@ -103,60 +105,86 @@ fun DiscoverSearchScreen(
             .fillMaxSize()
             .background(JellybeamTheme.Notte),
     ) {
-        val availableWidth = maxWidth - PAGE_MARGIN * 2 - CELL_GAP * (GRID_COLUMNS - 1)
-        val cellWidth = (availableWidth / GRID_COLUMNS).coerceIn(CELL_WIDTH_MIN, CELL_WIDTH_MAX)
+        val availableWidth = maxWidth - PAGE_MARGIN * 2 - TvBrowseColumnGap * (GRID_COLUMNS - 1)
+        val cellWidth = (availableWidth / GRID_COLUMNS).coerceIn(1.dp, CELL_WIDTH_MAX)
+        val density = LocalDensity.current
+        val ringSpec = remember(density) { ringClearBringIntoViewSpec(with(density) { TvBrowseFocusClearance.toPx() }) }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            DiscoverSearchField(
+            TvSearchHeader(
+                title = stringResource(R.string.discover_search_field_label),
                 value = state.query,
                 onValueChange = viewModel::onQueryChange,
                 focusRequester = fieldFocusRequester,
                 firstResultRequester = firstResultRequester,
-                hasResults = state.results.isNotEmpty(),
+                hasResults = state.query.isNotBlank() && !state.unavailable && state.results.isNotEmpty(),
                 memory = memory,
-                modifier = Modifier
-                    .padding(horizontal = PAGE_MARGIN, vertical = 24.dp)
-                    .fillMaxWidth(),
+                gridState = gridState,
+                trailing = if (state.isSearching && groups.isNotEmpty()) stringResource(R.string.search_discover_searching) else null,
             )
 
             when {
-                state.query.isBlank() -> DiscoverSearchHint(stringResource(R.string.discover_search_empty_hint))
-                state.unavailable -> DiscoverSearchHint(stringResource(R.string.discover_search_unavailable))
-                !state.isSearching && state.results.isEmpty() -> DiscoverSearchHint(stringResource(R.string.discover_search_no_results))
-                else -> LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(GRID_COLUMNS),
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(CELL_GAP),
-                    verticalArrangement = Arrangement.spacedBy(CELL_GAP),
-                ) {
-                    itemsIndexed(
-                        state.results,
-                        key = { _, card -> seerrCardKey(card.mediaType, card.tmdbId) },
-                        contentType = { _, _ -> CONTENT_TYPE_POSTER },
-                    ) { index, card ->
-                        val isFocused by remember(index) { derivedStateOf { focusedIndex == index } }
-
-                        SeerrPosterCard(
-                            posterUrl = card.posterUrl,
-                            title = card.title,
-                            year = card.year,
-                            availability = card.availability,
-                            isFocused = isFocused,
-                            onClick = { onOpenDetail(card.mediaType, card.tmdbId) },
-                            width = cellWidth,
-                            modifier = Modifier
-                                .focusKey(memory, "result:${seerrCardKey(card.mediaType, card.tmdbId)}")
-                                .then(if (index == 0) Modifier.focusRequester(firstResultRequester) else Modifier)
-                                .onFocusChanged { focusState ->
-                                    if (focusState.isFocused) {
-                                        focusedIndex = index
-                                    } else if (focusedIndex == index) {
-                                        focusedIndex = null
-                                    }
-                                },
-                        )
+                state.query.isBlank() -> TvBrowseStatus(
+                    text = stringResource(R.string.discover_search_empty_hint), modifier = Modifier.weight(1f),
+                )
+                state.unavailable -> TvBrowseStatus(
+                    text = stringResource(R.string.discover_search_unavailable), modifier = Modifier.weight(1f),
+                )
+                state.isSearching && state.results.isEmpty() -> TvBrowseStatus(
+                    text = stringResource(R.string.search_discover_searching), modifier = Modifier.weight(1f), loading = true,
+                )
+                state.results.isEmpty() -> TvBrowseStatus(
+                    text = stringResource(R.string.search_no_results_for, state.query.trim()), modifier = Modifier.weight(1f),
+                )
+                else -> CompositionLocalProvider(LocalBringIntoViewSpec provides ringSpec) {
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(GRID_COLUMNS),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(
+                            start = PAGE_MARGIN, end = PAGE_MARGIN, top = TvBrowseFocusClearance, bottom = TvDesign.SafeVertical,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(TvBrowseColumnGap),
+                        verticalArrangement = Arrangement.spacedBy(TvBrowseRowGap),
+                    ) {
+                        groups.forEachIndexed { groupIndex, (mediaType, cards) ->
+                            item(key = "group:$mediaType", span = { GridItemSpan(maxLineSpan) }) {
+                                SearchGroupHeader(
+                                    title = stringResource(if (mediaType == SeerrMediaType.MOVIE) R.string.discover_chip_movies else R.string.discover_chip_tv),
+                                    count = cards.size,
+                                    topGap = groupIndex > 0,
+                                )
+                            }
+                            itemsIndexed(
+                                cards,
+                                key = { _, card -> seerrCardKey(card.mediaType, card.tmdbId) },
+                                contentType = { _, _ -> CONTENT_TYPE_POSTER },
+                            ) { index, card ->
+                                val key = "result:${seerrCardKey(card.mediaType, card.tmdbId)}"
+                                val isFocused by remember(key) { derivedStateOf { focusedKey == key } }
+                                val isFirstRow = groupIndex == 0 && index < GRID_COLUMNS
+                                SeerrPosterCard(
+                                    posterUrl = card.posterUrl,
+                                    title = card.title,
+                                    year = card.year,
+                                    availability = card.availability,
+                                    isFocused = isFocused,
+                                    onClick = { onOpenDetail(card.mediaType, card.tmdbId) },
+                                    width = cellWidth,
+                                    modifier = Modifier
+                                        .focusKey(memory, key)
+                                        .then(if (groupIndex == 0 && index == 0) Modifier.focusRequester(firstResultRequester) else Modifier)
+                                        .then(if (isFirstRow) Modifier.focusProperties { up = fieldFocusRequester } else Modifier)
+                                        .onFocusChanged { focusState ->
+                                            if (focusState.isFocused) {
+                                                focusedKey = key
+                                            } else if (focusedKey == key) {
+                                                focusedKey = null
+                                            }
+                                        },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -164,37 +192,3 @@ fun DiscoverSearchScreen(
     }
 }
 
-/** The house [JellybeamTextField] for Seerr search; Done just dismisses the keyboard, results are live. */
-@Composable
-private fun DiscoverSearchField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    focusRequester: FocusRequester,
-    firstResultRequester: FocusRequester,
-    hasResults: Boolean,
-    memory: FocusMemory,
-    modifier: Modifier = Modifier,
-) {
-    val keyboardController = LocalSoftwareKeyboardController.current
-    JellybeamTextField(
-        label = stringResource(R.string.discover_search_field_label),
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
-        fieldModifier = Modifier
-            .focusKey(memory, "field")
-            .focusRequester(focusRequester)
-            .focusProperties {
-                down = if (hasResults) firstResultRequester else FocusRequester.Default
-            },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
-    )
-}
-
-@Composable
-private fun DiscoverSearchHint(text: String) {
-    Box(modifier = Modifier.fillMaxSize().padding(horizontal = PAGE_MARGIN)) {
-        BasicText(text = text, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 16.sp))
-    }
-}

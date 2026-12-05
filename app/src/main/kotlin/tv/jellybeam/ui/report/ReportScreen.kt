@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.report
 
+import tv.jellybeam.TvDesign
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -65,6 +66,9 @@ import tv.jellybeam.data.runCatchingCancellable
 import tv.jellybeam.diag.ReportServer
 import tv.jellybeam.diag.ReportSnapshot
 import tv.jellybeam.diag.SummaryInputs
+import tv.jellybeam.ui.common.Pill
+import tv.jellybeam.ui.common.PillMetrics
+import tv.jellybeam.ui.common.archivo
 import tv.jellybeam.ui.focus.LocalFocusGate
 import tv.jellybeam.ui.focus.requestFocusUntilSuccess
 import tv.jellybeam.ui.music.BlocksAmbient
@@ -205,13 +209,13 @@ fun ReportScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(JellybeamTheme.Notte).padding(48.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(modifier = Modifier.fillMaxSize().background(JellybeamTheme.Notte).padding(TvDesign.PageInset)) {
+        Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(TvDesign.PageInset), verticalAlignment = Alignment.CenterVertically) {
             val url = reportUrl
             if (!noNetwork && url != null) {
                 Box(
                     modifier = Modifier
-                        .background(Color.White, RoundedCornerShape(12.dp))
+                        .background(Color.White, RoundedCornerShape(TvDesign.PanelRadius))
                         .padding(16.dp),
                 ) {
                     QrCode(url = url, modifier = Modifier.size(QR_CANVAS_SIZE))
@@ -221,7 +225,7 @@ fun ReportScreen(
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 BasicText(
                     text = stringResource(R.string.report_title),
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = 28.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = TvDesign.Title),
                 )
                 if (noNetwork) {
                     BasicText(
@@ -328,18 +332,23 @@ private fun LoggingOffDialog(isTop: Boolean, onTurnOff: () -> Unit, onKeepLoggin
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(JellybeamTheme.Notte.copy(alpha = 0.85f))
+            .background(JellybeamTheme.Notte.copy(alpha = 0.78f))
             .focusProperties { exit = { FocusRequester.Cancel } }
             .focusGroup(),
         contentAlignment = Alignment.Center,
     ) {
+        val panelShape = RoundedCornerShape(TvDesign.PanelRadius)
         Column(
-            modifier = Modifier.width(480.dp).background(JellybeamTheme.Surface, RoundedCornerShape(12.dp)).padding(24.dp),
+            modifier = Modifier
+                .width(480.dp)
+                .background(JellybeamTheme.SurfacePanel, panelShape)
+                .border(1.dp, JellybeamTheme.GlassBorder, panelShape)
+                .padding(TvDesign.SectionGap),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             BasicText(
                 text = stringResource(R.string.report_turn_off_logging_title),
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = 20.sp),
+                style = archivo(JellybeamTheme.Panna, TvDesign.Section),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 LoggingOffDialogButton(
@@ -353,36 +362,27 @@ private fun LoggingOffDialog(isTop: Boolean, onTurnOff: () -> Unit, onKeepLoggin
     }
 }
 
-/** [LoggingOffDialog]'s pill button -- same fill-on-focus recipe as
- * [tv.jellybeam.ui.discover.DiscoverDetailScreen]'s private `ActionPill`. */
+private val LOGGING_OFF_BUTTON = PillMetrics(
+    height = 42.dp,
+    padding = 18.dp,
+    gap = 0.dp,
+    glyph = 0.dp,
+    text = TvDesign.Body,
+)
+
+/** [LoggingOffDialog]'s pill button, using the shared tvOS glass-to-[JellybeamTheme.Panna] pill. */
 @Composable
 private fun LoggingOffDialogButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
-    Box(
-        modifier = modifier
-            .background(if (isFocused) accent.accent else Color.Transparent, RoundedCornerShape(50))
-            .let {
-                if (!isFocused) {
-                    it.border(1.dp, if (primary) accent.accentInk else JellybeamTheme.Hairline, RoundedCornerShape(50))
-                } else {
-                    it
-                }
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-    ) {
-        BasicText(
-            text = label,
-            style = TextStyle(
-                fontFamily = JellybeamTheme.Archivo,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isFocused) accent.onAccent else JellybeamTheme.Panna,
-                fontSize = 14.sp,
-            ),
-        )
-    }
+    Pill(
+        label = label,
+        focused = isFocused,
+        metrics = LOGGING_OFF_BUTTON,
+        modifier = modifier,
+        action = Modifier.clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        primary = primary,
+    )
 }
 
 /** [ReportServer.Listener]'s callbacks arrive on the server's own background thread -- this posts

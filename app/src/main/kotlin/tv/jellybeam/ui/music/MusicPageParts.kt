@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.music
 
+import tv.jellybeam.TvDesign
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -62,7 +63,9 @@ import tv.jellybeam.i18n.uppercaseUi
 import tv.jellybeam.player.music.EnqueueMode
 import tv.jellybeam.player.music.MusicSource
 import tv.jellybeam.ui.cards.FOCUS_RING_EXTENT
+import tv.jellybeam.ui.cards.SkeletonBlock
 import tv.jellybeam.ui.cards.focusRing
+import tv.jellybeam.ui.cards.rememberSkeletonPulseAlpha
 import tv.jellybeam.ui.common.Glyph
 import tv.jellybeam.ui.common.PILL_SHAPE
 import tv.jellybeam.ui.common.Pill
@@ -71,12 +74,13 @@ import tv.jellybeam.ui.common.PlayGlyph
 import tv.jellybeam.ui.common.ShuffleGlyph
 import tv.jellybeam.ui.common.archivo
 import tv.jellybeam.ui.common.monoStyle
+import tv.jellybeam.ui.common.tvControlLift
 import uniffi.jellybeam_core.Card
 import uniffi.jellybeam_core.MixSeedFfi
 import uniffi.jellybeam_core.SongSource
 
 /** docs/29 §8: content starts at x=80 px on the 1920 canvas. */
-internal val MUSIC_PAGE_START = 40.dp
+internal val MUSIC_PAGE_START = TvDesign.PageInset
 
 /** Everything a music screen can ask of the app: navigation and playback through the music owner. */
 internal data class MusicNav(
@@ -113,8 +117,8 @@ internal fun PlayingTrack?.markFor(itemId: String): CurrentMark = when {
 
 /** One mono line, cased up; names never pass through here. */
 @Composable
-internal fun MonoLine(text: String, color: Color, sizeSp: Int = 11, modifier: Modifier = Modifier) {
-    BasicText(text.uppercaseUi(), modifier, maxLines = 1, overflow = TextOverflow.Ellipsis, style = monoStyle(color, sizeSp))
+internal fun MonoLine(text: String, color: Color, sizeSp: Int = 13, modifier: Modifier = Modifier) {
+    BasicText(text, modifier, maxLines = 1, overflow = TextOverflow.Ellipsis, style = archivo(color, sizeSp.coerceAtLeast(13).sp))
 }
 
 /** A page title clamped to two lines (docs/29 §10 S5). */
@@ -178,20 +182,30 @@ internal fun MusicPill(
     )
 }
 
-/** docs/29 §9 B/C round action: ♥ (ghost, the glyph accentInk when on) and ··· (accent fill, as drawn). */
+/** docs/29 §9 B/C round action (♥, ···, Stop): follows the shared Pill focus recipe (Panna lift on focus, glass unfocused). */
 @Composable
 internal fun MusicRoundButton(onClick: () -> Unit, accentFill: Boolean, modifier: Modifier = Modifier, compact: Boolean = false, content: @Composable (ink: Color) -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val accent = LocalAccent.current
-    val filled = focused || accentFill
     val size = if (compact) COMPACT_PILL_HEIGHT else PILL_HEIGHT
-    val base = modifier
-        .size(size)
-        .focusRing(focused, cornerRadius = size / 2, color = accent.accentSheen)
-    val look = if (filled) base.background(accent.accent, CircleShape) else base.border(1.dp, JellybeamTheme.Hairline, CircleShape)
-    Box(look.clickable(interactionSource = interaction, indication = null, onClick = onClick), contentAlignment = Alignment.Center) {
-        content(if (filled) accent.onAccent else JellybeamTheme.Panna)
+    val fill = when {
+        focused -> JellybeamTheme.Panna
+        accentFill -> JellybeamTheme.GlassSelected
+        else -> JellybeamTheme.GlassSurface
+    }
+    val ink = if (focused) JellybeamTheme.Notte else JellybeamTheme.Panna
+    val look = Modifier
+        .background(fill, CircleShape)
+        .then(if (focused) Modifier else Modifier.border(1.dp, JellybeamTheme.GlassBorder, CircleShape))
+    Box(
+        modifier = modifier
+            .size(size)
+            .tvControlLift(focused, CircleShape)
+            .then(look)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        content(ink)
     }
 }
 
@@ -230,7 +244,7 @@ internal fun MusicActionRow(actions: PageActions, playModifier: Modifier, modifi
                 val heart = if (actions.isFavorite && ink == JellybeamTheme.Panna) accent.accentInk else ink
                 Canvas(Modifier.size(15.dp)) { if (actions.isFavorite) HeartGlyph(heart) else HeartOutlineGlyph(heart) }
             }
-            MusicRoundButton(actions.onMore, accentFill = true, modifier = moreModifier) { ink ->
+            MusicRoundButton(actions.onMore, accentFill = false, modifier = moreModifier) { ink ->
                 BasicText("···", style = archivo(ink, 15.sp).copy(letterSpacing = 0.1.em))
             }
         }
@@ -242,8 +256,8 @@ internal fun MusicActionRow(actions: PageActions, playModifier: Modifier, modifi
 @Composable
 internal fun MixLine(mix: MixShown, buildingLine: Boolean, modifier: Modifier = Modifier) {
     when {
-        mix is MixShown.NoMix -> MonoLine(stringResource(mix.line), JellybeamTheme.Grigio, 10, modifier)
-        mix == MixShown.Building && buildingLine -> MonoLine(stringResource(R.string.music_building_mix), LocalAccent.current.accentInk, 10, modifier)
+        mix is MixShown.NoMix -> MonoLine(stringResource(mix.line), JellybeamTheme.Grigio, 13, modifier)
+        mix == MixShown.Building && buildingLine -> MonoLine(stringResource(R.string.music_building_mix), LocalAccent.current.accentInk, 13, modifier)
     }
 }
 
@@ -272,10 +286,10 @@ internal val HeartOutlineGlyph: Glyph = { tint ->
     drawPath(heart, tint, style = Stroke(width = w * 0.1f))
 }
 
-/** docs/29 §10 S1: a SURFACE block at its content's final size; still, no shimmer. */
+/** docs/29 §10 S1: a pulsing SurfaceRaised block at its content's final size, matching [SkeletonBlock]. */
 @Composable
-internal fun MusicSkeleton(width: Dp, height: Dp, modifier: Modifier = Modifier, radius: Dp = 2.dp) {
-    Box(modifier.size(width, height).background(JellybeamTheme.Surface, RoundedCornerShape(radius)))
+internal fun MusicSkeleton(width: Dp, height: Dp, modifier: Modifier = Modifier, radius: Dp = TvDesign.CardRadius) {
+    SkeletonBlock(pulseAlpha = rememberSkeletonPulseAlpha(), cornerRadius = radius, modifier = modifier.size(width, height))
 }
 
 /** docs/29 §12: content replacing a skeleton fades in over 180 ms; it starts opaque when it was there first. */
@@ -340,27 +354,28 @@ private val WifiOffGlyph: Glyph = { tint ->
 @Composable
 internal fun DiscHeader(number: Int, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().height(32.dp).padding(start = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
-        MonoLine(stringResource(R.string.music_disc, number), JellybeamTheme.Grigio, sizeSp = 10)
+        MonoLine(stringResource(R.string.music_disc, number), JellybeamTheme.Grigio, sizeSp = 13)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f).padding(bottom = 4.dp).height(Dp.Hairline).background(JellybeamTheme.Hairline))
     }
 }
 
-/** docs/29 §9 C: a 2px hairline pill holding mono text or a verbatim name. */
+/** docs/29 §9 C: a translucent glass pill holding mono text or a verbatim name. */
 @Composable
 internal fun HairlineChip(text: String, mono: Boolean, modifier: Modifier = Modifier) {
     Box(
         modifier
             .widthIn(max = 232.dp)
-            .height(if (mono) 26.dp else 24.dp)
-            .border(1.dp, JellybeamTheme.Hairline, PILL_SHAPE)
-            .padding(horizontal = if (mono) 12.dp else 11.dp),
+            .height(28.dp)
+            .background(JellybeamTheme.GlassSurface, PILL_SHAPE)
+            .border(1.dp, JellybeamTheme.GlassBorder, PILL_SHAPE)
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (mono) {
-            BasicText(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = monoStyle(JellybeamTheme.Grigio, 10))
+            BasicText(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = monoStyle(JellybeamTheme.Panna2, TvDesign.Caption))
         } else {
-            BasicText(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = archivo(PannaB3, 12.sp, FontWeight.Normal))
+            BasicText(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = archivo(JellybeamTheme.Panna2, TvDesign.Caption, FontWeight.Normal))
         }
     }
 }
@@ -387,9 +402,12 @@ internal fun MusicIndexRail(
     // docs/16 §4.4: Left from the rail jumps into the list, so the drawer's Left gesture stands down while it holds focus.
     tv.jellybeam.ui.nav.OwnDrawerLeft(focused)
     androidx.compose.runtime.LaunchedEffect(focused) { if (focused) cursor = shown }
+    val railShape = RoundedCornerShape(TvDesign.ControlRadius)
     Column(
         modifier
-            .focusRing(focused, cornerRadius = 6.dp, color = LocalAccent.current.accentSheen)
+            .focusRing(focused, cornerRadius = TvDesign.ControlRadius, color = TvDesign.FocusRingColor, width = TvDesign.FocusRingWidth, gap = TvDesign.FocusRingGap)
+            .background(if (focused) JellybeamTheme.GlassSelected else JellybeamTheme.GlassSurface, railShape)
+            .border(1.dp, JellybeamTheme.GlassBorder, railShape)
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
@@ -412,7 +430,7 @@ internal fun MusicIndexRail(
             .focusable(interactionSource = interaction)
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         entries.forEachIndexed { i, entry ->
             val color = when {

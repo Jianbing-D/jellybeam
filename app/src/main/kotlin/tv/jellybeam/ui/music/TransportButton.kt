@@ -20,17 +20,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
-import tv.jellybeam.ui.cards.focusRing
 import tv.jellybeam.ui.common.Glyph
 import tv.jellybeam.ui.common.monoStyle
+import tv.jellybeam.ui.common.tvControlLift
 
 /**
- * docs/29 §8.5: a round transport control. Off has no fill and a PANNA B3 glyph; [on] (shuffle, repeat)
- * is a SurfacePanel fill with a hairline and a PANNA glyph, never accent, so it can't read as focus;
- * [primary] (Play/Pause) is always accent-filled; focused is accent with the sheen ring. [loading] swaps
- * the glyph for [LoadingDots] at the same footprint and makes the button inert, still focusable.
- * [badge] is repeat-one's "1".
+ * docs/29 §8.5: a round transport control. Focused fills opaque Panna with Notte ink and lifts;
+ * [on] (shuffle, repeat) and [primary] (Play/Pause) use GlassSelected with a border and Panna ink;
+ * default uses GlassSurface + GlassBorder + Panna ink. [loading] swaps the glyph for [LoadingDots]
+ * at the same footprint and makes the button inert, still focusable. [badge] is repeat-one's "1".
  */
 @Composable
 internal fun TransportButton(
@@ -46,23 +44,22 @@ internal fun TransportButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val accent = LocalAccent.current
-    val filled = focused || primary
-    val tint = when {
-        filled -> accent.onAccent
-        on -> JellybeamTheme.Panna
-        else -> PannaB3
-    }
-    val base = modifier
-        .size(size)
-        .focusRing(focused, cornerRadius = size / 2, color = accent.accentSheen)
+    val tint = if (focused) JellybeamTheme.Notte else JellybeamTheme.Panna
     val fill = when {
-        filled -> base.background(accent.accent, CircleShape)
-        on -> base.background(JellybeamTheme.SurfacePanel, CircleShape).border(Dp.Hairline, JellybeamTheme.Hairline, CircleShape)
-        else -> base
+        focused -> JellybeamTheme.Panna
+        on || primary -> JellybeamTheme.GlassSelected
+        else -> JellybeamTheme.GlassSurface
     }
+    val border = if (primary && !on) JellybeamTheme.HairlineStrong else JellybeamTheme.GlassBorder
+    val look = Modifier
+        .background(fill, CircleShape)
+        .then(if (focused) Modifier else Modifier.border(1.dp, border, CircleShape))
     Box(
-        modifier = fill.clickable(interactionSource = interaction, indication = null) { if (!loading) onClick() },
+        modifier = modifier
+            .size(size)
+            .tvControlLift(focused, CircleShape)
+            .then(look)
+            .clickable(interactionSource = interaction, indication = null) { if (!loading) onClick() },
         contentAlignment = Alignment.Center,
     ) {
         if (loading) {
@@ -73,8 +70,8 @@ internal fun TransportButton(
         if (badge != null) {
             BasicText(
                 text = badge,
-                modifier = Modifier.align(Alignment.TopEnd).offset(x = (-7).dp, y = 4.dp),
-                style = monoStyle(tint, 8, FontWeight.Bold),
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 3.dp),
+                style = monoStyle(tint, 10, FontWeight.Bold),
             )
         }
     }

@@ -2,6 +2,7 @@ package tv.jellybeam.ui.detail
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +23,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -36,7 +37,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -44,15 +44,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import tv.jellybeam.AppGraph
+import tv.jellybeam.TvDesign
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
 import tv.jellybeam.i18n.rememberUiStrings
 import tv.jellybeam.ui.cards.CardFormatting
@@ -60,13 +58,18 @@ import tv.jellybeam.ui.cards.POSTER_CELL_WIDTH
 import tv.jellybeam.ui.cards.PosterCard
 import tv.jellybeam.ui.cards.PreloadOnDwell
 import tv.jellybeam.ui.cards.WatchIndicator
-import tv.jellybeam.ui.cards.focusRing
+import tv.jellybeam.ui.cards.SkeletonBlock
 import tv.jellybeam.ui.cards.rememberShelfBringIntoViewSpec
+import tv.jellybeam.ui.cards.rememberSkeletonPulseAlpha
+import tv.jellybeam.ui.common.GlyphIcon
+import tv.jellybeam.ui.common.PILL_SHAPE
+import tv.jellybeam.ui.common.PlayGlyph
+import tv.jellybeam.ui.common.tvControlLift
+import tv.jellybeam.ui.common.tvPressTracker
 import tv.jellybeam.ui.focus.LocalFocusGate
 import tv.jellybeam.ui.focus.FocusMemory
 import tv.jellybeam.ui.focus.FocusRestorer
 import tv.jellybeam.ui.focus.FocusTarget
-import tv.jellybeam.ui.focus.RefreshRestoreOwner
 import tv.jellybeam.ui.focus.rememberRefreshRestoreOwner
 import tv.jellybeam.ui.focus.asFocusTarget
 import tv.jellybeam.ui.focus.focusKey
@@ -78,14 +81,15 @@ import tv.jellybeam.ui.theme.BackdropScrim
 import tv.jellybeam.ui.theme.DETAIL_HORIZONTAL_SCRIM_STOPS
 import tv.jellybeam.ui.theme.DETAIL_VERTICAL_SCRIM_STOPS
 import uniffi.jellybeam_core.Card
+import uniffi.jellybeam_core.ImageKind
 import tv.jellybeam.ui.focus.zoneEdge
 
 // docs/11 §Collection: the BoxSet page. Focus wiring is [MovieDetailScreen]'s (docs/15): one
 // [FocusRestorer], the same refresh guard, and the `···` door/panel hoisted in [DetailScreen].
 
-/** The Play pill is taller than the shared 34dp pill: label plus a subtext line. */
-private val COLLECTION_PILL_HEIGHT = 46.dp
-private val MEMBER_ROW_GAP = 16.dp
+/** The collection Play pill needs room for the target title beneath the action. */
+private val COLLECTION_PILL_HEIGHT = 54.dp
+private val MEMBER_ROW_GAP = TvDesign.RowItemGap
 private const val MEMBER_KEY_PREFIX = "member:"
 private const val PLAY_KEY = "action:primary"
 
@@ -233,16 +237,19 @@ internal fun CollectionDetailScreen(
                         text = CollectionFormatting.metaLine(strings, members),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = 13.sp),
+                        style = DETAIL_META_LINE_STYLE,
                     )
+                } else {
+                    MetaLineSkeleton()
                 }
-                Row(
+                FlowRow(
                     modifier = Modifier
                         // Up from the member row lands on Play, not the spatially nearer door; a
                         // programmatic request (panel/drawer close to the door) arrives as Enter.
                         .zoneEdge(memory, enterFrom = listOf(FocusDirection.Up), first = { PLAY_KEY }),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (play != null) {
                         CollectionPlayPill(
@@ -251,12 +258,17 @@ internal fun CollectionDetailScreen(
                             memory = memory,
                             focusRequester = if (seedTarget == DetailFormatting.FocusSeedTarget.PRIMARY) initialFocusRequester else null,
                         )
+                    } else if (!membersSettled) {
+                        SkeletonBlock(
+                            rememberSkeletonPulseAlpha(),
+                            COLLECTION_PILL_HEIGHT / 2,
+                            Modifier.widthIn(min = ACTION_BUTTON_MIN_WIDTH).height(COLLECTION_PILL_HEIGHT),
+                        )
                     }
                     MenuDoorPill(
                         onOpen = { memory.captureInvoker(); viewModel.openMenu() },
                         memory = memory,
                         focusRequester = if (seedTarget == DetailFormatting.FocusSeedTarget.SECONDARY) doorFocusRequester else null,
-                        size = COLLECTION_PILL_HEIGHT,
                     )
                 }
             }
@@ -272,8 +284,10 @@ internal fun CollectionDetailScreen(
                     contentWidth = contentWidth,
                     active = cardWindowActive,
                 )
+            } else if (!membersSettled) {
+                DetailPosterSkeletonShelf()
             }
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(TvDesign.SafeVertical))
         }
     }
 }
@@ -293,6 +307,9 @@ private fun MemberRow(
 ) {
     val density = LocalDensity.current
     val posterWidthPx = remember(density) { CardFormatting.bucketedImageWidth(with(density) { POSTER_CELL_WIDTH.roundToPx() }) }
+    val posterImageUrl = remember(posterWidthPx) {
+        { itemId: String, kind: ImageKind, tag: String -> AppGraph.gateway.imageUrl(itemId, kind, tag, posterWidthPx) }
+    }
     // docs/19 §1.5 FIX D: whole poster cards only while the panel is open.
     val window = rememberCardWindow(members, listState, contentWidth, POSTER_CELL_WIDTH, MEMBER_ROW_GAP, active)
     val upNextLabel = stringResource(R.string.detail_up_next)
@@ -302,14 +319,14 @@ private fun MemberRow(
             state = listState,
             horizontalArrangement = Arrangement.spacedBy(MEMBER_ROW_GAP),
             // Vertical room so the focus ring and scale aren't clipped by the row.
-            contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = DETAIL_SHELF_FOCUS_ROOM),
         ) {
             itemsIndexed(window.items, key = { _, member -> member.id }) { _, member ->
                 var isFocused by remember(member.id) { mutableStateOf(false) }
                 PosterCard(
                     card = member,
                     isFocused = isFocused,
-                    imageUrl = { itemId, kind, tag -> AppGraph.gateway.imageUrl(itemId, kind, tag, posterWidthPx) },
+                    imageUrl = posterImageUrl,
                     onClick = { onOpenDetail(member) },
                     modifier = Modifier
                         .focusKey(memory, "$MEMBER_KEY_PREFIX${member.id}")
@@ -333,7 +350,8 @@ private fun CollectionPlayPill(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
+    var pressed by remember { mutableStateOf(false) }
+    if (!isFocused && pressed) pressed = false
     val strings = rememberUiStrings()
     val subtext = CollectionFormatting.playSubtext(strings, play)
     // Keyed on the target too: a reload can retarget a focused pill, and the old item's preload must stop.
@@ -344,23 +362,30 @@ private fun CollectionPlayPill(
         onDispose { PreloadOnDwell.default.onCardUnfocused(play.targetId) }
     }
 
-    Box(modifier = Modifier.focusRing(isFocused = isFocused, cornerRadius = COLLECTION_PILL_HEIGHT / 2, color = accent.accentSheen)) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .focusKey(memory, PLAY_KEY)
-                .heightIn(min = COLLECTION_PILL_HEIGHT)
-                .widthIn(min = ACTION_BUTTON_MIN_WIDTH)
-                .clip(RoundedCornerShape(50))
-                .background(accent.accent)
-                .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-                .padding(horizontal = ACTION_BUTTON_HPADDING),
-        ) {
+    val fill = if (isFocused) JellybeamTheme.Panna else JellybeamTheme.GlassSelected
+    val ink = if (isFocused) JellybeamTheme.Notte else JellybeamTheme.Panna
+    val subtextInk = if (isFocused) JellybeamTheme.Notte.copy(alpha = 0.75f) else JellybeamTheme.Panna2
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        modifier = Modifier
+            .focusKey(memory, PLAY_KEY)
+            .heightIn(min = COLLECTION_PILL_HEIGHT)
+            .widthIn(min = ACTION_BUTTON_MIN_WIDTH)
+            .tvPressTracker(onPressedChange = { pressed = it })
+            .tvControlLift(isFocused, PILL_SHAPE, pressed = pressed)
+            .background(fill, PILL_SHAPE)
+            .let { if (!isFocused) it.border(1.dp, JellybeamTheme.HairlineStrong, PILL_SHAPE) else it }
+            .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = ACTION_BUTTON_HPADDING, vertical = 5.dp),
+    ) {
+        GlyphIcon(PlayGlyph, ink, 17.dp)
+        Column(verticalArrangement = Arrangement.Center) {
             BasicText(
                 text = CollectionFormatting.playLabel(strings, play),
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.SemiBold, color = accent.onAccent, fontSize = 15.sp),
+                style = DETAIL_META_LINE_STYLE.copy(fontWeight = FontWeight.Bold, color = ink),
             )
             subtext?.let {
                 BasicText(
@@ -368,7 +393,7 @@ private fun CollectionPlayPill(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 320.dp),
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = if (accent.deep) accent.onAccentMuted else accent.onAccent.copy(alpha = 0.75f), fontSize = 11.sp),
+                    style = EYEBROW_STYLE.copy(color = subtextInk, fontWeight = FontWeight.Normal),
                 )
             }
         }

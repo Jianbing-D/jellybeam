@@ -118,6 +118,10 @@ import tv.jellybeam.player.Req
 import tv.jellybeam.player.RequestHost
 import tv.jellybeam.player.playbackActivityTracker
 import tv.jellybeam.player.playerLaunch
+import tv.jellybeam.ui.common.Pill
+import tv.jellybeam.ui.common.PillMetrics
+import tv.jellybeam.ui.common.UiSounds
+import tv.jellybeam.ui.common.archivo
 import tv.jellybeam.ui.common.serverHostLabel
 import tv.jellybeam.ui.detail.DetailScreen
 import tv.jellybeam.ui.detail.PersonScreen
@@ -238,8 +242,10 @@ class MainActivity : ComponentActivity() {
 
     /** docs/15 §4: a D-pad key while nothing is focused re-enters the top layer instead of a framework search. */
     @SuppressLint("RestrictedApi") // lint flags every ComponentActivity override of this framework method
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        ambientKeys?.invoke(event) == true || rootFocus.dispatch(event) || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        UiSounds.onKey(event)
+        return ambientKeys?.invoke(event) == true || rootFocus.dispatch(event) || super.dispatchKeyEvent(event)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // System splash (docs/brand.md §6.3): no keep-on-screen condition, so this hands
@@ -250,6 +256,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         PerfLog.markStartup("activity.onCreate")
         val app = applicationContext
+        UiSounds.init(app)
         playbackActivityTracker.attachHost(
             RequestHost(
                 start = { startPlayer(app, it) },
@@ -1808,13 +1815,18 @@ private fun CrashPromptDialog(onReportNow: () -> Unit, onLater: () -> Unit, onDi
             .focusGroup(),
         contentAlignment = Alignment.Center,
     ) {
+        val panelShape = RoundedCornerShape(TvDesign.PanelRadius)
         Column(
-            modifier = Modifier.width(480.dp).background(JellybeamTheme.Surface, RoundedCornerShape(12.dp)).padding(24.dp),
+            modifier = Modifier
+                .width(480.dp)
+                .background(JellybeamTheme.SurfacePanel, panelShape)
+                .border(1.dp, JellybeamTheme.GlassBorder, panelShape)
+                .padding(TvDesign.SectionGap),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             BasicText(
                 text = androidx.compose.ui.res.stringResource(R.string.crash_prompt_title),
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = 20.sp),
+                style = archivo(JellybeamTheme.Panna, TvDesign.Section),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 CrashPromptButton(
@@ -1830,36 +1842,27 @@ private fun CrashPromptDialog(onReportNow: () -> Unit, onLater: () -> Unit, onDi
     }
 }
 
-/** [CrashPromptDialog]'s pill button -- same fill-on-focus recipe as
- * [tv.jellybeam.ui.discover.DiscoverDetailScreen]'s private `ActionPill`. */
+private val CRASH_PROMPT_BUTTON = PillMetrics(
+    height = 42.dp,
+    padding = 18.dp,
+    gap = 0.dp,
+    glyph = 0.dp,
+    text = TvDesign.Body,
+)
+
+/** [CrashPromptDialog]'s pill button, using the shared tvOS glass-to-[JellybeamTheme.Panna] pill. */
 @Composable
 private fun CrashPromptButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
-    Box(
-        modifier = modifier
-            .background(if (isFocused) accent.accent else Color.Transparent, RoundedCornerShape(50))
-            .let {
-                if (!isFocused) {
-                    it.border(1.dp, if (primary) accent.accentInk else JellybeamTheme.Hairline, RoundedCornerShape(50))
-                } else {
-                    it
-                }
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-    ) {
-        BasicText(
-            text = label,
-            style = TextStyle(
-                fontFamily = JellybeamTheme.Archivo,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isFocused) accent.onAccent else JellybeamTheme.Panna,
-                fontSize = 14.sp,
-            ),
-        )
-    }
+    Pill(
+        label = label,
+        focused = isFocused,
+        metrics = CRASH_PROMPT_BUTTON,
+        modifier = modifier,
+        action = Modifier.clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        primary = primary,
+    )
 }
 
 /** Pure seam for whether a retained layer draws: only the top one, while this Activity is resumed. */

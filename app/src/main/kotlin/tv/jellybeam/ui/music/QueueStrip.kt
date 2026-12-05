@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.ui.common.monoStyle
 
 private val STRIP_HEIGHT = 6.dp
@@ -32,11 +33,11 @@ private val PastInk = JellybeamTheme.Panna.copy(alpha = 0x40 / 255f)
 @Composable
 internal fun QueueStrip(durationsMs: List<Long?>, current: Int, progress: () -> Float, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
-    val style = monoStyle(JellybeamTheme.Grigio, 11)
+    val style = monoStyle(JellybeamTheme.Grigio, TvDesign.Caption)
     val more = stringResource(R.string.music_strip_more)
     val accent = LocalAccent.current.accent
     val labelHeight = remember(measurer, style) { measurer.measure("0", style).size.height }
-    Canvas(modifier.fillMaxWidth().height(maxOf(STRIP_HEIGHT, 14.dp))) {
+    Canvas(modifier.fillMaxWidth().height(maxOf(STRIP_HEIGHT, 16.dp))) {
         val gap = STRIP_GAP.toPx()
         fun label(n: Int) = measurer.measure(more.format(n), style)
         val layout = queueStripLayout(durationsMs, current, size.width, gap, STRIP_MIN.toPx(), labelPx = { label(it).size.width.toFloat() })

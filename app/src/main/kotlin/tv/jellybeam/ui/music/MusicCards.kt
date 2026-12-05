@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.music
 
+import tv.jellybeam.TvDesign
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -23,8 +24,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -34,13 +37,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.i18n.uppercaseUi
 import tv.jellybeam.ui.cards.ArtBox
 import tv.jellybeam.ui.cards.ArtSource
 import tv.jellybeam.ui.cards.CardArtImage
-import tv.jellybeam.ui.cards.focusRing
 import tv.jellybeam.ui.common.monoStyle
 import uniffi.jellybeam_core.ImageKind
 
@@ -61,7 +63,7 @@ internal val PannaB3 = JellybeamTheme.Panna.copy(alpha = 0xB3 / 255f)
 
 /** docs/29 §8.2/S4: SURFACE with a 1px HAIRLINE border and a centred note; nothing is generated from the name. */
 @Composable
-internal fun NoArtTile(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(2.dp)) {
+internal fun NoArtTile(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(TvDesign.CardRadius)) {
     Box(
         modifier = modifier
             .background(JellybeamTheme.Surface, shape)
@@ -101,6 +103,7 @@ internal fun SquareCard(
     Column(
         modifier = modifier
             .width(size)
+            .zIndex(if (focused) 1f else 0f)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
@@ -144,14 +147,15 @@ internal fun ArtistCircle(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
-        if (focused) 1.04f else 1f,
-        tween(if (focused) 180 else 240, easing = JellybeamEasing),
-        label = "artistScale",
+    val focusProgress by animateFloatAsState(
+        if (focused) 1f else 0f,
+        tween(if (focused) TvDesign.MotionMs else 240, easing = JellybeamEasing),
+        label = "artistFocus",
     )
     Column(
         modifier = modifier
             .width(size)
+            .zIndex(if (focused) 1f else 0f)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -159,18 +163,40 @@ internal fun ArtistCircle(
         Box(
             modifier = Modifier
                 .size(size)
-                .focusRing(focused, cornerRadius = size / 2, color = LocalAccent.current.accentInk)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .clip(CircleShape),
+                .drawWithContent {
+                    drawContent()
+                    if (focusProgress > 0f) {
+                        val scale = 1f + (TvDesign.FocusScale - 1f) * focusProgress
+                        val strokeWidthPx = TvDesign.FocusRingWidth.toPx()
+                        val outset = strokeWidthPx / 2f + TvDesign.FocusRingGap.toPx()
+                        drawCircle(
+                            color = TvDesign.FocusRingColor.copy(alpha = focusProgress),
+                            radius = (this.size.minDimension / 2f) * scale + outset,
+                            center = Offset(this.size.width / 2f, this.size.height / 2f),
+                            style = Stroke(width = strokeWidthPx),
+                        )
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
-            if (art == ArtSource.None) {
-                InitialCircle(artistInitial(sortName, name), size)
-            } else {
-                CardArtImage(source = art, imageUrl = imageUrl, itemName = name, contentAlpha = 1f, aspect = 1f, modifier = Modifier.fillMaxSize())
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val scale = 1f + (TvDesign.FocusScale - 1f) * focusProgress
+                        scaleX = scale
+                        scaleY = scale
+                        shape = CircleShape
+                        clip = true
+                        shadowElevation = TvDesign.CardFocusElevation.toPx() * focusProgress
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (art == ArtSource.None) {
+                    InitialCircle(artistInitial(sortName, name), size)
+                } else {
+                    CardArtImage(source = art, imageUrl = imageUrl, itemName = name, contentAlpha = 1f, aspect = 1f, modifier = Modifier.fillMaxSize())
+                }
             }
         }
         BasicText(
@@ -191,7 +217,7 @@ internal fun ArtistCircle(
                 text = subline.uppercaseUi(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = monoStyle(JellybeamTheme.Grigio, 10),
+                style = monoStyle(JellybeamTheme.Grigio, TvDesign.Caption),
             )
         }
     }

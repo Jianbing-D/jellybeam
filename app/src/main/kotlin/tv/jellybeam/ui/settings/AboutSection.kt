@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.settings
 
+import tv.jellybeam.TvDesign
 import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,18 +65,19 @@ import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
 import tv.jellybeam.i18n.rememberUiStrings
 import tv.jellybeam.i18n.uppercaseUi
+import tv.jellybeam.ui.common.tvControlLift
 import tv.jellybeam.ui.focus.focusKey
 import tv.jellybeam.ui.theme.JellybeamWordmark
 import uniffi.jellybeam_core.MirrorItemCounts
 import uniffi.jellybeam_core.ServerInfoSnapshot
 import uniffi.jellybeam_core.SyncStatus
 
-private val CARD_GAP = 10.dp
-private val CARD_CORNER = 4.dp
+private val CARD_GAP = TvDesign.RowGap
+private val CARD_CORNER = TvDesign.PanelRadius
 private val CARD_HPADDING = 15.dp
 private val CARD_BOTTOM_PADDING = 13.dp
-private val CARD_HEADER_HEIGHT = 31.dp
-private val STAT_ROW_HEIGHT = 23.dp
+private val CARD_HEADER_HEIGHT = 36.dp
+private val STAT_ROW_HEIGHT = 25.dp
 private val TILE_HEIGHT = 30.dp
 private val TILE_GAP = 6.dp
 private val TILE_HPADDING = 8.dp
@@ -192,7 +195,13 @@ private fun AboutBrandHeader(modifier: Modifier = Modifier) {
     }
     val facts = stringArrayResource(R.array.settings_about_facts)
 
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier = modifier.fillMaxWidth()
+            .background(JellybeamTheme.GlassSurface, RoundedCornerShape(CARD_CORNER))
+            .border(1.dp, JellybeamTheme.GlassBorder, RoundedCornerShape(CARD_CORNER))
+            .padding(horizontal = CARD_HPADDING, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(HEADER_LOCKUP_GAP)) {
             Image(
                 painter = painterResource(LocalAccent.current.mascot),
@@ -204,7 +213,7 @@ private fun AboutBrandHeader(modifier: Modifier = Modifier) {
         }
         BasicText(
             text = stringResource(R.string.settings_about_descriptor),
-            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 12.sp),
+            style = settingsDescriptionStyle(),
         )
         if (versionLine != null) {
             BasicText(
@@ -216,14 +225,15 @@ private fun AboutBrandHeader(modifier: Modifier = Modifier) {
         Row(
             modifier = Modifier
                 .padding(top = 8.dp)
-                .height(20.dp)
-                .border(1.dp, JellybeamTheme.Hairline, CircleShape)
-                .padding(horizontal = 3.dp),
+                .heightIn(min = 26.dp)
+                .background(JellybeamTheme.GlassSurface, CircleShape)
+                .border(1.dp, JellybeamTheme.GlassBorder, CircleShape)
+                .padding(horizontal = 4.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             facts.forEachIndexed { index, fact ->
                 if (index > 0) {
-                    Box(Modifier.width(1.dp).height(8.dp).background(JellybeamTheme.Hairline))
+                    Box(Modifier.width(1.dp).height(10.dp).background(JellybeamTheme.Hairline))
                 }
                 BasicText(
                     text = fact.uppercaseUi(),
@@ -340,7 +350,7 @@ private fun ServerAboutContent(snapshot: ServerInfoSnapshot, state: AboutUiState
                 BasicText(
                     text = snapshot.deviceId ?: unknown,
                     modifier = Modifier.padding(top = 2.dp),
-                    style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna, fontSize = 11.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna, fontSize = TvDesign.Caption),
                 )
             }
         }
@@ -404,8 +414,8 @@ private fun LibraryTileRows(tiles: List<Pair<String, String>>, numberSp: Float) 
                         modifier = Modifier
                             .weight(1f)
                             .height(TILE_HEIGHT)
-                            .background(JellybeamTheme.Notte, RoundedCornerShape(3.dp))
-                            .border(1.dp, JellybeamTheme.Hairline, RoundedCornerShape(3.dp))
+                            .background(JellybeamTheme.GlassSurface, RoundedCornerShape(6.dp))
+                            .border(1.dp, JellybeamTheme.GlassBorder, RoundedCornerShape(6.dp))
                             .padding(horizontal = TILE_HPADDING),
                         contentAlignment = Alignment.CenterStart,
                     ) {
@@ -440,8 +450,7 @@ private fun LibraryTileRows(tiles: List<Pair<String, String>>, numberSp: Float) 
 
 /**
  * One About card: [title] kicker with an optional right-aligned [status], then its rows. Focusable
- * but not clickable, so the D-pad can walk the cards and `focusable()` scrolls one into view; a
- * accent border stands in for [RowCard]'s focus ring.
+ * but not clickable, so the D-pad can walk the cards and scroll them into view.
  */
 @Composable
 private fun AboutCard(
@@ -453,7 +462,6 @@ private fun AboutCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
     val memory = LocalSettingsFocusMemory.current
     val entryTarget = LocalSettingsPaneEntryKey.current
     val shape = RoundedCornerShape(CARD_CORNER)
@@ -464,16 +472,17 @@ private fun AboutCard(
             .let { if (memory != null) it.focusKey(memory, key) else it }
             .let { it.paneEntry(entryTarget, key) }
             .focusable(interactionSource = interactionSource)
-            .background(JellybeamTheme.Surface, shape)
-            .border(1.dp, if (isFocused) accent.accentInk else Color.Transparent, shape)
+            .tvControlLift(isFocused, shape)
+            .background(if (isFocused) JellybeamTheme.GlassSelected else JellybeamTheme.GlassSurface, shape)
+            .border(1.dp, if (isFocused) JellybeamTheme.Panna else JellybeamTheme.GlassBorder, shape)
             .padding(start = CARD_HPADDING, end = CARD_HPADDING, bottom = CARD_BOTTOM_PADDING),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(CARD_HEADER_HEIGHT),
+            modifier = Modifier.fillMaxWidth().heightIn(min = CARD_HEADER_HEIGHT),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            BasicText(text = title.uppercaseUi(), style = kickerStyle(JellybeamTheme.Grigio))
+            BasicText(text = title, modifier = Modifier.weight(1f), style = rowLabelStyle().copy(fontSize = TvDesign.Caption))
             status()
         }
         content()
@@ -493,18 +502,18 @@ private fun CardStatus(text: String, color: Color) {
 @Composable
 private fun StatRow(label: String, value: String, emphasized: Boolean = false) {
     Hairline()
-    Row(modifier = Modifier.fillMaxWidth().height(STAT_ROW_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
-        BasicText(text = label, maxLines = 1, modifier = Modifier.padding(end = 16.dp), style = statLabelStyle())
+    Row(modifier = Modifier.fillMaxWidth().heightIn(min = STAT_ROW_HEIGHT).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        BasicText(text = label, modifier = Modifier.weight(1f).padding(end = 8.dp), style = statLabelStyle())
         BasicText(
             text = value,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1.2f),
             style = TextStyle(
                 fontFamily = JellybeamTheme.MartianMono,
                 fontWeight = if (emphasized) FontWeight.Bold else FontWeight.Normal,
                 color = if (emphasized) JellybeamTheme.Panna else JellybeamTheme.Grigio,
-                fontSize = 11.sp,
+                fontSize = TvDesign.Caption,
                 textAlign = TextAlign.End,
             ),
         )
@@ -513,15 +522,15 @@ private fun StatRow(label: String, value: String, emphasized: Boolean = false) {
 
 @Composable
 private fun Hairline() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(JellybeamTheme.Hairline))
+    Box(Modifier.fillMaxWidth().height(1.dp).background(JellybeamTheme.GlassBorder))
 }
 
-private fun statLabelStyle() = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 10.sp)
+private fun statLabelStyle() = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption)
 
 /** The About voice's small uppercase mono: card kickers, header states, tile units, version line. */
 private fun kickerStyle(color: Color) = TextStyle(
     fontFamily = JellybeamTheme.MartianMono,
     color = color,
-    fontSize = 9.sp,
+    fontSize = TvDesign.Caption,
     letterSpacing = 0.5.sp,
 )

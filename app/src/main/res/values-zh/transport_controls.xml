@@ -1,0 +1,14 @@
+<resources>
+    <string name="transport_previous">上一集</string>
+    <string name="transport_pause">暂停</string>
+    <string name="transport_play">播放</string>
+    <string name="transport_next">下一集</string>
+    <string name="transport_speed">播放速度</string>
+    <string name="transport_tracks">音轨和字幕</string>
+    <string name="transport_chapters">章节</string>
+    <string name="transport_info">媒体库信息</string>
+    <string name="transport_stats">播放统计</string>
+    <string name="transport_live">直播</string>
+    <string name="transport_live_connecting">正在连接…</string>
+    <string name="transport_live_failed">频道暂时不可用，按返回键重新选台。</string>
+</resources>

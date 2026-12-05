@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.launch
 
+import tv.jellybeam.TvDesign
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -51,20 +52,20 @@ private fun LaunchContent(host: String?, unreachable: Boolean, modifier: Modifie
             painter = painterResource(R.drawable.jb_mascot_fast),
             contentDescription = null,
             contentScale = ContentScale.Fit,
-            modifier = Modifier.width(280.dp),
+            modifier = Modifier.width(180.dp),
         )
-        Spacer(Modifier.height(22.dp))
-        JellybeamWordmark(size = 66.sp, rays = true)
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(TvDesign.RowGap))
+        JellybeamWordmark(size = 48.sp, rays = false)
+        Spacer(Modifier.height(TvDesign.RowGap))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(6.dp).background(LocalAccent.current.accentInk, CircleShape))
             Spacer(Modifier.width(6.dp))
             BasicText(
                 text = launchStatusText(rememberUiStrings(), host, unreachable),
                 style = TextStyle(
-                    fontFamily = JellybeamTheme.MartianMono,
-                    color = JellybeamTheme.Grigio,
-                    fontSize = 11.sp,
+                    fontFamily = JellybeamTheme.Archivo,
+                    color = JellybeamTheme.Panna2,
+                    fontSize = TvDesign.Caption,
                 ),
             )
         }

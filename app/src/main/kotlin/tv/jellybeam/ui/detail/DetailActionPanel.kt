@@ -19,15 +19,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,19 +40,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -60,9 +61,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,14 +73,16 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
+import tv.jellybeam.TvDesign
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
 import tv.jellybeam.i18n.UiStrings
 import tv.jellybeam.i18n.uppercaseUi
-import tv.jellybeam.ui.cards.focusRing
+import tv.jellybeam.ui.common.Pill
+import tv.jellybeam.ui.common.PillMetrics
+import tv.jellybeam.ui.common.tvControlLift
+import tv.jellybeam.ui.common.tvLiquidGlass
+import tv.jellybeam.ui.common.tvPressTracker
 import tv.jellybeam.ui.focus.LocalFocusGate
 import tv.jellybeam.ui.focus.FocusMemory
 import tv.jellybeam.ui.focus.focusKey
@@ -94,25 +99,25 @@ internal const val MENU_DOOR_KEY = "action:menu"
 // -- Panel geometry/colour (docs/19 §1.5) ------
 
 internal val PANEL_WIDTH = 330.dp
-private val PANEL_PADDING_TOP = 42.dp
-private val PANEL_PADDING_BOTTOM = 28.dp
+private val PANEL_PADDING_TOP = 22.dp
+private val PANEL_PADDING_BOTTOM = 22.dp
 private val PANEL_SIDE_PADDING = 28.dp
-private val PANEL_FOCUSED_INSET = 10.dp
-private val PANEL_FOCUSED_HPADDING = 18.dp
+private val PANEL_ROW_INSET = 12.dp
+private val PANEL_ROW_HPADDING = PANEL_SIDE_PADDING - PANEL_ROW_INSET
 private val PANEL_SHADOW_WIDTH = 70.dp
 
 /** docs/29 §8.7: the 28 px ✓ gutter. */
 private val PANEL_GUTTER = 14.dp
-private const val PANEL_ANIMATION_MS = 250
+private const val PANEL_ANIMATION_MS = TvDesign.MotionMs
 
-/** `#100D0B` -- panel ground; no [JellybeamTheme] token matches. */
-private val PanelGround = Color(0xFF100D0B)
+private val PanelShadowEdge = JellybeamTheme.Notte.copy(alpha = 0.44f)
+private val PANEL_SHAPE = RoundedCornerShape(TvDesign.PanelRadius)
+private val PANEL_ROW_SHAPE = RoundedCornerShape(TvDesign.ControlRadius)
 
-/** `#6B6157` -- unfocused row/heading-label state text. */
-private val PanelMuted = Color(0xFF6B6157)
-
-/** `rgba(7,6,5,0.9)` -- the shadow gradient's edge stop, adjacent to the panel. */
-private val PanelShadowEdge = Color(0xFF070605).copy(alpha = 0.9f)
+internal fun Modifier.detailFrostedPanel(): Modifier = this
+    .background(JellybeamTheme.SurfaceRaised.copy(alpha = 0.88f), PANEL_SHAPE)
+    .background(JellybeamTheme.GlassSurface, PANEL_SHAPE)
+    .border(1.dp, JellybeamTheme.GlassBorder, PANEL_SHAPE)
 
 /** §1 rule 1: the round `···` door pill, second on every page, right of the primary pill. */
 @Composable
@@ -121,29 +126,33 @@ internal fun MenuDoorPill(
     memory: FocusMemory,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
-    /** Matches a taller primary pill beside it (the collection page's two-line Play). */
-    size: Dp = ACTION_BUTTON_HEIGHT,
+    size: Dp = 34.dp,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
+    var pressed by remember { mutableStateOf(false) }
+    if (!isFocused && pressed) pressed = false
+    val label = stringResource(R.string.detail_menu_kicker_actions)
+    val fill = if (isFocused) JellybeamTheme.Panna else JellybeamTheme.GlassSurface
+    val ink = if (isFocused) JellybeamTheme.Notte else JellybeamTheme.Panna
 
-    Box(modifier = modifier.focusRing(isFocused = isFocused, cornerRadius = size / 2, color = accent.accentSheen)) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .focusKey(memory, MENU_DOOR_KEY)
-                .size(size)
-                .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-                .clip(CircleShape)
-                .background(accent.accent)
-                .clickable(interactionSource = interactionSource, indication = null, onClick = onOpen),
-        ) {
-            BasicText(
-                text = "···",
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.SemiBold, color = accent.onAccent, fontSize = 15.sp),
-            )
-        }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .focusKey(memory, MENU_DOOR_KEY)
+            .size(size)
+            .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
+            .tvPressTracker(onPressedChange = { pressed = it })
+            .tvControlLift(isFocused, CircleShape, pressed = pressed)
+            .background(fill, CircleShape)
+            .let { if (!isFocused) it.border(1.dp, JellybeamTheme.GlassBorder, CircleShape) else it }
+            .clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClick = onOpen),
+    ) {
+        BasicText(
+            text = "···",
+            modifier = Modifier.clearAndSetSemantics { contentDescription = label },
+            style = DETAIL_META_LINE_STYLE.copy(color = ink, fontWeight = FontWeight.Bold),
+        )
     }
 }
 
@@ -159,7 +168,7 @@ private fun groupLabelRes(group: MenuGroup): Int = when (group) {
  * `null`; read at placement, so the slide never recomposes the rows). Traps focus, seeds
  * [MenuModel.focusOn] (else row 0), and remembers the last first-level
  * row index so Back/Cancel return to the opening row. A collections level with no addable row
- * seeds an invisible anchor (docs/19 §1.3) and scrolls (up to 200); the first level never does. The
+ * seeds an invisible anchor (docs/19 §1.3). The
  * extras level is the same shape: its heading reads `LOADING` or the failure text until rows land.
  */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -283,7 +292,7 @@ internal fun DetailActionPanel(
                     label = "panel-rows",
                 ) { animatedLevel ->
                     when (animatedLevel) {
-                        MenuLevel.FIRST -> Column {
+                        MenuLevel.FIRST -> Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                             var flatIndex = 0
                             menu.model.groups.forEachIndexed { groupIndex, groupModel ->
                                 HeadingBand(label = stringResource(groupLabelRes(groupModel.group)).uppercaseUi(), isFirst = groupIndex == 0)
@@ -397,10 +406,8 @@ internal fun ActionPanelFrame(
             modifier = Modifier
                 .width(PANEL_WIDTH)
                 .fillMaxHeight()
-                .background(PanelGround)
-                .drawBehind {
-                    drawLine(JellybeamTheme.Hairline, Offset(0f, 0f), Offset(0f, size.height), strokeWidth = 0.5.dp.toPx())
-                }
+                .padding(top = 12.dp, bottom = 12.dp, end = 12.dp)
+                .tvLiquidGlass(cornerRadius = TvDesign.PanelRadius, tint = JellybeamTheme.Surface.copy(alpha = 0.92f))
                 .focusProperties { exit = { FocusRequester.Cancel } }
                 .onFocusChanged { if (!it.hasFocus) gate.reset() }
                 .focusGroup()
@@ -417,7 +424,7 @@ internal fun ActionPanelFrame(
 }
 
 /**
- * docs/19 §1.3/§1.5: a second level's body. Unlike the first level it scrolls (up to 200 rows);
+ * docs/19 §1.3/§1.5: a second level scrolls (up to 200 rows);
  * `PanelActionRow`'s `clickable` brings a focused row into view. [anchor] is the invisible focus
  * node for a level with nothing focusable yet.
  */
@@ -439,7 +446,7 @@ private fun PanelHeader(itemName: String, seasonNumber: Int?, level: MenuLevel) 
     val seasonLabel = seasonNumber?.let { stringResource(R.string.detail_menu_kicker_season, it).uppercaseUi() }
     val collectionsLabel = stringResource(R.string.detail_menu_collections_header).uppercaseUi()
     val extrasLabel = stringResource(R.string.detail_menu_extras).uppercaseUi()
-    val ink = LocalAccent.current.accentInk
+    val ink = JellybeamTheme.Panna2
     val kicker = remember(level, actionsLabel, seasonLabel, collectionsLabel, extrasLabel, ink) {
         buildAnnotatedString {
             if (level != MenuLevel.FIRST) {
@@ -457,40 +464,37 @@ private fun PanelHeader(itemName: String, seasonNumber: Int?, level: MenuLevel) 
     PanelTitle(kicker, itemName)
 }
 
-/** §1.5's header block: the mono [kicker], then [title] verbatim in two lines at most. */
+/** §1.5's header block: the [kicker], then [title] verbatim in two lines at most. */
 @Composable
 internal fun PanelTitle(kicker: AnnotatedString, title: String) {
     Column(modifier = Modifier.padding(horizontal = PANEL_SIDE_PADDING)) {
-        BasicText(text = kicker, style = TextStyle(fontFamily = JellybeamTheme.MartianMono, fontSize = 9.sp, letterSpacing = (-0.02).em))
+        BasicText(text = kicker, style = EYEBROW_STYLE)
         Box(Modifier.height(8.dp))
         BasicText(
             text = title,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = 15.sp),
+            style = DETAIL_TITLE_STYLE.copy(fontSize = TvDesign.Section, lineHeight = TvDesign.Title),
         )
     }
 }
 
-/** §1.5's 0.5dp full-bleed rule (deliberately NOT inset, unlike other panel elements), then the
- * mono uppercase label; a group with no rows never calls this (caller iterates non-empty groups).
- */
+/** §1.5's inset group separator and heading. */
 @Composable
 internal fun HeadingBand(label: String, isFirst: Boolean) {
     Column(modifier = Modifier.fillMaxWidth().padding(top = if (isFirst) 0.dp else 10.dp)) {
-        Box(Modifier.fillMaxWidth().height(0.5.dp).background(JellybeamTheme.Hairline))
+        Box(Modifier.padding(horizontal = PANEL_SIDE_PADDING).fillMaxWidth().height(1.dp).background(JellybeamTheme.GlassBorder))
         Box(Modifier.height(11.dp))
         BasicText(
             text = label,
             modifier = Modifier.padding(horizontal = PANEL_SIDE_PADDING),
-            style = TextStyle(fontFamily = JellybeamTheme.MartianMono, fontSize = 8.sp, color = PanelMuted, letterSpacing = (-0.02).em),
+            style = EYEBROW_STYLE,
         )
         Box(Modifier.height(4.dp))
     }
 }
 
-/** §1.5's action row: unfocused inset [PANEL_SIDE_PADDING]; focused is a pill inset
- * [PANEL_FOCUSED_INSET] + [PANEL_FOCUSED_HPADDING] (10+18=28dp either way). [dimmed]/[focusable]
+/** §1.5's action row keeps the same text alignment in each focus state. [dimmed]/[focusable]
  * come from bulk-confirm (docs/19 §1.3); [drillIn] draws `▸` instead of [subtext]. docs/29 §8.7 adds
  * the [gutter] that holds ✓ when [checked], and [busy] loading dots in place of the subtext (I2).
  */
@@ -510,23 +514,29 @@ internal fun PanelActionRow(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
+    val active = focusable && isFocused
+    var pressed by remember { mutableStateOf(false) }
+    if (!active && pressed) pressed = false
+    val ink = if (active) JellybeamTheme.Notte else JellybeamTheme.Panna
+    val secondary = if (active) JellybeamTheme.Notte else JellybeamTheme.Panna2
 
     var rowModifier: Modifier = Modifier
     if (focusable && focusRequester != null) rowModifier = rowModifier.focusRequester(focusRequester)
     if (focusable) rowModifier = rowModifier.onFocusChanged { onFocusChanged(it.isFocused) }
     rowModifier = rowModifier
         .fillMaxWidth()
-        .padding(horizontal = if (isFocused) PANEL_FOCUSED_INSET else PANEL_SIDE_PADDING)
+        .padding(horizontal = PANEL_ROW_INSET, vertical = 1.dp)
+        .let { if (focusable) it.tvPressTracker(onPressedChange = { p -> pressed = p }) else it }
+        .tvControlLift(active, PANEL_ROW_SHAPE, pressed = pressed)
         .alpha(if (dimmed) 0.4f else 1f)
-    if (isFocused) rowModifier = rowModifier.clip(RoundedCornerShape(50)).background(accent.accent)
+    if (active) rowModifier = rowModifier.background(JellybeamTheme.Panna, PANEL_ROW_SHAPE)
     if (focusable) rowModifier = rowModifier.clickable(interactionSource = interactionSource, indication = null, onClick = onSelect)
-    rowModifier = rowModifier.padding(horizontal = if (isFocused) PANEL_FOCUSED_HPADDING else 0.dp, vertical = 7.dp)
+    rowModifier = rowModifier.heightIn(min = 32.dp).padding(horizontal = PANEL_ROW_HPADDING, vertical = 4.dp)
 
     Row(modifier = rowModifier, verticalAlignment = Alignment.CenterVertically) {
         if (gutter) {
             Box(Modifier.width(PANEL_GUTTER)) {
-                if (checked) BasicText("✓", style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = if (isFocused) accent.onAccent else accent.accentInk, fontSize = 12.sp))
+                if (checked) BasicText("✓", style = EYEBROW_STYLE.copy(color = ink, fontWeight = FontWeight.Bold))
             }
         }
         BasicText(
@@ -534,28 +544,19 @@ internal fun PanelActionRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
-            style = TextStyle(
-                fontFamily = JellybeamTheme.Archivo,
-                fontWeight = if (isFocused) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (isFocused) accent.onAccent else JellybeamTheme.Panna2,
-                fontSize = 13.sp,
-            ),
+            style = DETAIL_META_LINE_STYLE.copy(color = ink, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
         )
         if (busy) {
-            LoadingDots(color = if (isFocused) accent.onAccent else JellybeamTheme.Panna)
+            LoadingDots(color = ink)
         } else if (drillIn) {
-            BasicText(text = "▸", style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.HairlineStrong, fontSize = 8.sp))
+            BasicText(text = "›", style = DETAIL_META_LINE_STYLE.copy(color = secondary))
         } else if (subtext != null) {
             BasicText(
                 text = subtext,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(
-                    fontFamily = JellybeamTheme.MartianMono,
-                    color = if (isFocused) accent.onAccentMuted else PanelMuted,
-                    fontSize = 8.sp,
-                    letterSpacing = (-0.02).em,
-                ),
+                modifier = Modifier.padding(start = 8.dp).widthIn(max = 106.dp),
+                style = EYEBROW_STYLE.copy(color = secondary, fontWeight = FontWeight.Normal),
             )
         }
     }
@@ -581,10 +582,10 @@ private fun footerText(level: MenuLevel, confirmVisible: Boolean, actionRowCount
 
 /** §1.5's footer line: [left], then `│` in its own dim colour and [right] when there is one. */
 internal fun panelFooterText(left: String, right: String?): AnnotatedString = buildAnnotatedString {
-    withStyle(SpanStyle(color = JellybeamTheme.HairlineStrong)) { append(left) }
+    withStyle(SpanStyle(color = JellybeamTheme.Panna2)) { append(left) }
     if (right != null) {
-        withStyle(SpanStyle(color = JellybeamTheme.Surface)) { append("  │  ") }
-        withStyle(SpanStyle(color = JellybeamTheme.HairlineStrong)) { append(right) }
+        withStyle(SpanStyle(color = JellybeamTheme.Grigio)) { append("  ·  ") }
+        withStyle(SpanStyle(color = JellybeamTheme.Panna2)) { append(right) }
     }
 }
 
@@ -592,13 +593,13 @@ internal fun panelFooterText(left: String, right: String?): AnnotatedString = bu
 internal fun PanelFooter(text: AnnotatedString) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(Modifier.padding(horizontal = PANEL_SIDE_PADDING)) {
-            Box(Modifier.fillMaxWidth().height(0.5.dp).background(JellybeamTheme.Surface))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(JellybeamTheme.GlassBorder))
         }
         Box(Modifier.height(12.dp))
         BasicText(
             text = text,
             modifier = Modifier.padding(horizontal = PANEL_SIDE_PADDING),
-            style = TextStyle(fontFamily = JellybeamTheme.MartianMono, fontSize = 8.sp, letterSpacing = (-0.02).em),
+            style = EYEBROW_STYLE,
         )
     }
 }
@@ -613,7 +614,6 @@ private fun BulkConfirmBlock(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val accent = LocalAccent.current
     val title = if (confirm.played) {
         pluralStringResource(R.plurals.detail_menu_confirm_watched_title, confirm.count, confirm.count)
     } else {
@@ -632,16 +632,15 @@ private fun BulkConfirmBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = PANEL_FOCUSED_INSET)
-            .clip(RoundedCornerShape(7.dp))
-            .background(JellybeamTheme.Notte)
-            .border(1.dp, accent.accentInk, RoundedCornerShape(7.dp))
+            .padding(horizontal = PANEL_ROW_INSET)
+            .background(JellybeamTheme.GlassSelected, PANEL_ROW_SHAPE)
+            .border(1.dp, JellybeamTheme.GlassBorder, PANEL_ROW_SHAPE)
             .padding(13.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        BasicText(text = title, style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = 13.5.sp))
-        BasicText(text = body, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 10.sp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        BasicText(text = title, style = DETAIL_META_LINE_STYLE.copy(fontWeight = FontWeight.SemiBold))
+        BasicText(text = body, style = EYEBROW_STYLE.copy(fontWeight = FontWeight.Normal))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ConfirmPillButton(label = confirmLabel, primary = true, onClick = onConfirm)
             ConfirmPillButton(label = cancelLabel, primary = false, onClick = onCancel, focusRequester = cancelFocusRequester)
         }
@@ -652,45 +651,27 @@ private fun BulkConfirmBlock(
 private fun ConfirmPillButton(label: String, primary: Boolean, onClick: () -> Unit, focusRequester: FocusRequester? = null) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
-    val ringColor = if (primary) accent.accentSheen else accent.accentInk
-
-    Box(modifier = Modifier.focusRing(isFocused = isFocused, cornerRadius = 999.dp, color = ringColor)) {
-        Box(
-            modifier = Modifier
-                .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-                .clip(RoundedCornerShape(50))
-                .background(if (primary) accent.accent else Color.Transparent)
-                .let { if (!primary) it.border(1.dp, JellybeamTheme.HairlineStrong, RoundedCornerShape(50)) else it }
-                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-        ) {
-            BasicText(
-                text = label,
-                style = TextStyle(
-                    fontFamily = JellybeamTheme.Archivo,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (primary) accent.onAccent else JellybeamTheme.Panna,
-                    fontSize = 11.5.sp,
-                ),
-            )
-        }
-    }
+    Pill(
+        label = label,
+        focused = isFocused,
+        selected = primary,
+        metrics = PillMetrics(32.dp, 12.dp, 0.dp, 0.dp, TvDesign.Caption),
+        modifier = if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier,
+        action = Modifier.clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+    )
 }
 
-/** §1.4's toast: `✓` + text, Surface fill, 1dp Hairline border, 8dp radius (caller positions). */
+/** §1.4's toast uses the same frosted frame as the action panel. */
 @Composable
 fun DetailMenuToast(text: String, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(JellybeamTheme.Surface)
-            .border(1.dp, JellybeamTheme.Hairline, RoundedCornerShape(8.dp))
+            .detailFrostedPanel()
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        BasicText(text = "✓", style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 14.sp))
-        BasicText(text = text, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 14.sp))
+        BasicText(text = "✓", style = DETAIL_META_LINE_STYLE)
+        BasicText(text = text, style = DETAIL_META_LINE_STYLE)
     }
 }

@@ -1,7 +1,9 @@
 package tv.jellybeam.ui.cards
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,12 +12,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import tv.jellybeam.JellybeamTheme
+import tv.jellybeam.TvDesign
 import tv.jellybeam.i18n.rememberUiStrings
 import tv.jellybeam.ui.detail.CollectionFormatting
 import uniffi.jellybeam_core.Card
@@ -24,8 +28,9 @@ import uniffi.jellybeam_core.ImageKind
 /** Diagonal offset of each fanned poster, as a fraction of the cell width. */
 private const val STACK_STEP_FRACTION = 0.07f
 
-/** Black wash over the first/second poster behind the front one. */
-private val STACK_BACK_DIM = floatArrayOf(0.35f, 0.55f)
+/** Match the front poster's corners but keep the two rear layers subdued. */
+private val StackBackShape = RoundedCornerShape(TvDesign.CardRadius)
+private val STACK_BACK_DIM = floatArrayOf(0.28f, 0.48f)
 
 /**
  * docs/07 §Collection card: a library grid cell for a BoxSet -- the front poster with up to two
@@ -53,7 +58,9 @@ fun CollectionStackCard(
     val indicator = CollectionFormatting.stackIndicator(members)
 
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .zIndex(if (isFocused) 1f else 0f)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(modifier = Modifier.size(width, height)) {
@@ -65,7 +72,8 @@ fun CollectionStackCard(
                     modifier = Modifier
                         .offset(x = step * depth, y = frontTop - step * depth)
                         .size(frontWidth, frontHeight)
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(StackBackShape)
+                        .border(1.dp, JellybeamTheme.GlassBorder, StackBackShape)
                         .background(JellybeamTheme.SurfaceRaised),
                 ) {
                     if (source != ArtSource.None) {
@@ -78,7 +86,7 @@ fun CollectionStackCard(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = STACK_BACK_DIM[depth - 1])))
+                    Box(modifier = Modifier.fillMaxSize().background(JellybeamTheme.Notte.copy(alpha = STACK_BACK_DIM[depth - 1])))
                 }
             }
             ArtBox(width = frontWidth, height = frontHeight, isFocused = isFocused, modifier = Modifier.offset(y = frontTop)) {

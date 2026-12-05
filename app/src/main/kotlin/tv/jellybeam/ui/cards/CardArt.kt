@@ -1,10 +1,14 @@
 package tv.jellybeam.ui.cards
 
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.util.LruCache
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,23 +34,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -55,10 +71,18 @@ import coil.compose.rememberAsyncImagePainter
 import coil.memory.MemoryCache
 import coil.request.ImageRequest
 import coil.size.Precision
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 import tv.jellybeam.AppForeground
 import tv.jellybeam.IMAGE_CROSSFADE_MS
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.LocalAccent
+import tv.jellybeam.TvDesign
+import tv.jellybeam.ui.common.TvMotion
+import tv.jellybeam.ui.common.UiSounds
+import tv.jellybeam.ui.common.archivo
+import tv.jellybeam.ui.common.frozen
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -70,33 +94,29 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.jellybeam_core.ImageKind
 
-/** Focus/motion constants (docs/07 §6, spec §0.4); [RING_WIDTH] is 3dp, not spec's 2dp
- * (hardware-validated for couch-distance visibility).
- */
-private const val FOCUS_SCALE = 1.04f
-private const val ANIM_IN_MS = 180
-private const val ANIM_OUT_MS = 240
+private const val FOCUS_SPRING_IN_STIFFNESS = 700f
+private const val FOCUS_SPRING_OUT_STIFFNESS = 2400f
+private val CARD_SHADOW_BLUR = 20.dp
+private val CARD_SHADOW_OFFSET_Y = 10.dp
+private const val CARD_SHADOW_ALPHA = 0.68f
 
-/** §0.4's focus-scale timing, apart from [ANIM_IN_MS]/[ANIM_OUT_MS] (ring/brightness fades). */
-private const val FOCUS_SCALE_ANIM_MS = 120
+/** Keep the explicit-color ring defaults for existing non-artwork callers. */
+private val RING_RADIUS = 10.dp
 private val RING_WIDTH = 3.dp
 private val RING_GAP = 3.dp
 
 /** How far [focusRing] draws past its element's bounds: the gap plus the full stroke. */
 internal val FOCUS_RING_EXTENT = RING_GAP + RING_WIDTH
-private val ART_RADIUS = 2.dp
+private val ART_RADIUS = TvDesign.CardRadius
 private val ART_SHAPE = RoundedCornerShape(ART_RADIUS)
 
-/** §0.4's brightness lift, approximated with a white wash (no single-call HSL lightness
- * transform); raised to 12% from spec's 8% for visibility, same reason as [RING_WIDTH].
- */
+/** Lighten the artwork with a restrained white wash as focus settles. */
 private const val FOCUS_BRIGHTNESS_LIFT = 0.12f
 
 /**
  * [ArtBox]'s three focus-visual axes as pure functions, so they're unit-testable without Compose
  * and read only from draw/graphicsLayer lambdas, never in composition. Ring and lift share one
- * 0..1 [progress]; [scale] instead derives from its own [scaleProgress] -- see
- * [FOCUS_SCALE_ANIM_MS] for why it can't share their timing.
+ * 0..1 progress; the scale has its own timing.
  */
 internal data class FocusVisuals(val scale: Float, val ringAlpha: Float, val brightnessLift: Float)
 
@@ -104,10 +124,74 @@ internal fun focusVisuals(progress: Float, scaleProgress: Float): FocusVisuals {
     val p = progress.coerceIn(0f, 1f)
     val sp = scaleProgress.coerceIn(0f, 1f)
     return FocusVisuals(
-        scale = 1f + (FOCUS_SCALE - 1f) * sp,
+        scale = 1f + (TvDesign.FocusScale - 1f) * sp,
         ringAlpha = p,
         brightnessLift = FOCUS_BRIGHTNESS_LIFT * p,
     )
+}
+
+/**
+ * Snaps a focused card's expanded pixel span to the nearest even integer delta so symmetric
+ * center-scaling lands cleanly on physical pixel boundaries without half-pixel border shimmer.
+ */
+internal fun snappedFocusScale(basePx: Float, targetScale: Float): Float {
+    if (basePx <= 0f || targetScale <= 1f) return targetScale
+    val halfDelta = ((basePx * (targetScale - 1f)) * 0.5f).roundToInt()
+    return (basePx + halfDelta * 2f) / basePx
+}
+
+private data class CardShadowKey(
+    val widthPx: Int,
+    val heightPx: Int,
+    val radiusPx: Int,
+    val blurPx: Int,
+)
+
+private data class BakedCardShadow(
+    val bitmap: ImageBitmap,
+    val padPx: Int,
+)
+
+private val cardShadowCache = LruCache<CardShadowKey, BakedCardShadow>(32)
+
+private fun bakedCardShadow(
+    widthPx: Int,
+    heightPx: Int,
+    radiusPx: Float,
+    blurPx: Float,
+): BakedCardShadow {
+    val safeBlur = blurPx.coerceAtLeast(1f)
+    val key = CardShadowKey(
+        widthPx = widthPx,
+        heightPx = heightPx,
+        radiusPx = radiusPx.roundToInt(),
+        blurPx = safeBlur.roundToInt(),
+    )
+    cardShadowCache.get(key)?.let { return it }
+
+    val padPx = ceil(safeBlur * 1.5f).toInt().coerceAtLeast(1)
+    val totalW = widthPx + padPx * 2
+    val totalH = heightPx + padPx * 2
+    val bitmap = Bitmap.createBitmap(totalW, totalH, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb((CARD_SHADOW_ALPHA * 255f).roundToInt(), 0, 0, 0)
+        maskFilter = BlurMaskFilter(safeBlur, BlurMaskFilter.Blur.NORMAL)
+    }
+    canvas.drawRoundRect(
+        RectF(
+            padPx.toFloat(),
+            padPx.toFloat(),
+            (padPx + widthPx).toFloat(),
+            (padPx + heightPx).toFloat(),
+        ),
+        radiusPx,
+        radiusPx,
+        paint,
+    )
+    return BakedCardShadow(bitmap.frozen().asImageBitmap(), padPx).also {
+        cardShadowCache.put(key, it)
+    }
 }
 
 /** docs/07 §2/§6: skeleton pulse for pending loads. */
@@ -165,10 +249,8 @@ fun imageRetryDelayMs(attempt: Int): Long = IMAGE_LOAD_RETRY_BASE_MS shl attempt
 private val blurhashBitmapCache = BoundedLruCache<String, Bitmap>(64)
 
 /**
- * The art slot every card is built from: a fixed-size box (so a focused sibling scaling up never
- * reflows the row) reacting to [isFocused] with a scale, a brightness lift and an accent ring clear
- * of the unscaled edge, with no shadow (docs/07). [content] paints the art plus any badges/progress
- * bar with it.
+ * A fixed-size artwork slot: the focus layer scales and lifts without changing the measured size,
+ * and the white ring follows the scaled outline at a constant distance.
  */
 @Composable
 fun ArtBox(
@@ -178,104 +260,185 @@ fun ArtBox(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    // Ring and lift share one Animatable; scale gets its own, on its own timing (§0.4
-    // exception, see FOCUS_SCALE_ANIM_MS). Both launched from the same LaunchedEffect(isFocused)
-    // as concurrent children, so a focus change starts (or reverses) them together -- one extra
-    // coroutine only while a card is animating, none at rest. [focusVisuals] is read only inside
-    // the layer/draw lambdas below.
-    val ringInk = LocalAccent.current.accentInk
+    val reducedMotion = TvMotion.isReducedMotion()
+    LaunchedEffect(isFocused) {
+        if (isFocused) UiSounds.focusMoved()
+    }
     // Seeded from the first isFocused so a card mounted already focused snaps, never grows in.
     val progress = remember { Animatable(if (isFocused) 1f else 0f) }
     val scaleProgress = remember { Animatable(if (isFocused) 1f else 0f) }
-    LaunchedEffect(isFocused) {
-        launch {
-            progress.animateTo(
-                targetValue = if (isFocused) 1f else 0f,
-                animationSpec = tween(if (isFocused) ANIM_IN_MS else ANIM_OUT_MS, easing = FastOutSlowInEasing),
-            )
+    LaunchedEffect(isFocused, reducedMotion) {
+        val target = if (isFocused) 1f else 0f
+        if (reducedMotion) {
+            progress.snapTo(target)
+            scaleProgress.snapTo(target)
+        } else {
+            val stiffness = if (isFocused) FOCUS_SPRING_IN_STIFFNESS else FOCUS_SPRING_OUT_STIFFNESS
+            val spec = spring<Float>(dampingRatio = 1f, stiffness = stiffness)
+            launch { progress.animateTo(targetValue = target, animationSpec = spec) }
+            launch { scaleProgress.animateTo(targetValue = target, animationSpec = spec) }
         }
-        launch {
-            scaleProgress.animateTo(
-                targetValue = if (isFocused) 1f else 0f,
-                animationSpec = tween(FOCUS_SCALE_ANIM_MS, easing = LinearOutSlowInEasing),
-            )
+    }
+
+    val density = LocalDensity.current
+    val bakedShadow = remember(width, height, density) {
+        with(density) {
+            val wPx = width.toPx().roundToInt()
+            val hPx = height.toPx().roundToInt()
+            if (wPx > 0 && hPx > 0) {
+                bakedCardShadow(wPx, hPx, ART_RADIUS.toPx(), CARD_SHADOW_BLUR.toPx())
+            } else {
+                null
+            }
         }
     }
 
     Box(
-        modifier = modifier.size(width, height),
+        modifier = modifier
+            .size(width, height)
+            .zIndex(if (isFocused) 1f else 0f)
+            .drawBehind {
+                val p = progress.value
+                if (p > 0.01f && bakedShadow != null) {
+                    val targetScale = snappedFocusScale(size.width, TvDesign.FocusScale)
+                    val scale = 1f + (targetScale - 1f) * scaleProgress.value.coerceIn(0f, 1f)
+                    val scaledW = size.width * scale
+                    val scaledH = size.height * scale
+                    val padScaled = bakedShadow.padPx * scale
+                    val left = ((size.width - scaledW) * 0.5f - padScaled).roundToInt()
+                    val top = ((size.height - scaledH) * 0.5f - padScaled + CARD_SHADOW_OFFSET_Y.toPx() * p).roundToInt()
+                    val dstW = (scaledW + padScaled * 2f).roundToInt().coerceAtLeast(1)
+                    val dstH = (scaledH + padScaled * 2f).roundToInt().coerceAtLeast(1)
+                    drawImage(
+                        image = bakedShadow.bitmap,
+                        dstOffset = IntOffset(left, top),
+                        dstSize = IntSize(dstW, dstH),
+                        alpha = p,
+                        filterQuality = FilterQuality.Low,
+                    )
+                }
+            }
+            .drawWithContent {
+                drawContent()
+                val visuals = focusVisuals(progress.value, scaleProgress.value)
+                if (visuals.ringAlpha > 0f) {
+                    val targetScale = snappedFocusScale(size.width, TvDesign.FocusScale)
+                    val snappedScale = 1f + (targetScale - 1f) * scaleProgress.value.coerceIn(0f, 1f)
+                    drawFocusOutline(
+                        color = TvDesign.FocusRingColor.copy(alpha = visuals.ringAlpha),
+                        cornerRadius = ART_RADIUS,
+                        width = TvDesign.FocusRingWidth,
+                        gap = TvDesign.FocusRingGap,
+                        scale = snappedScale,
+                    )
+                }
+            },
     ) {
         Box(
             modifier = Modifier
-                .size(width, height)
+                .fillMaxSize()
                 .graphicsLayer {
-                    // Scale + clip in the one layer (§0.4); read inside the block only, never in
-                    // composition, so a focus transition redraws this layer without recomposing.
-                    val scale = focusVisuals(progress.value, scaleProgress.value).scale
+                    val targetScale = snappedFocusScale(size.width, TvDesign.FocusScale)
+                    val scale = 1f + (targetScale - 1f) * scaleProgress.value.coerceIn(0f, 1f)
                     scaleX = scale
                     scaleY = scale
                     shape = ART_SHAPE
                     clip = true
+                    shadowElevation = 0f
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
                 .background(JellybeamTheme.SurfaceRaised)
                 .drawWithContent {
                     drawContent()
-                    // White lift wash, drawn here instead of a separate Box+graphicsLayer.
-                    val lift = focusVisuals(progress.value, scaleProgress.value).brightnessLift
-                    if (lift > 0f) drawRect(Color.White, alpha = lift)
+                    val p = progress.value.coerceIn(0f, 1f)
+                    if (p > 0.01f && size.width > 0f && size.height > 0f) {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.24f * p),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(size.width * 0.3f, -size.height * 0.2f),
+                                radius = size.width * 0.8f,
+                            ),
+                            blendMode = BlendMode.Screen,
+                        )
+                    }
+                    val strokePx = 0.5.dp.toPx()
+                    val halfStroke = strokePx * 0.5f
+                    val radiusPx = (ART_RADIUS.toPx() - halfStroke).coerceAtLeast(0f)
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.07f + 0.08f * p),
+                        topLeft = Offset(halfStroke, halfStroke),
+                        size = Size(
+                            (size.width - strokePx).coerceAtLeast(0f),
+                            (size.height - strokePx).coerceAtLeast(0f),
+                        ),
+                        cornerRadius = CornerRadius(radiusPx, radiusPx),
+                        style = Stroke(width = strokePx),
+                    )
                 },
         ) {
             content()
         }
-        // Same discipline as the lift wash: ringAlpha read only inside drawWithContent.
-        Box(
-            modifier = Modifier
-                .size(width, height)
-                .drawWithContent {
-                    drawContent()
-                    val ringAlpha = focusVisuals(progress.value, scaleProgress.value).ringAlpha
-                    if (ringAlpha <= 0f) return@drawWithContent
-                    val strokeWidthPx = RING_WIDTH.toPx()
-                    val outset = strokeWidthPx / 2f + RING_GAP.toPx()
-                    drawRoundRect(
-                        color = ringInk.copy(alpha = ringAlpha),
-                        topLeft = Offset(-outset, -outset),
-                        size = Size(size.width + outset * 2, size.height + outset * 2),
-                        style = Stroke(width = strokeWidthPx),
-                        cornerRadius = CornerRadius(ART_RADIUS.toPx() + outset),
-                    )
-                },
-        )
     }
 }
 
 /**
- * The same accent ring [ArtBox] draws, factored out as a plain [Modifier] so tab chips, hero
- * buttons and Settings rows share one width/outset geometry instead of hand-rolling a border.
- * Unlike ArtBox's ring this doesn't fade -- a boolean toggle is enough for non-scaling chrome.
- * [color] is the accent ink on a dark ground, or the accent sheen on an accent-filled control. Prepends `zIndex(1f)` while focused (docs/15 §0.3) so the ring,
- * drawn outside the element's layout bounds, paints after siblings regardless of paint order.
- * [width] and [gap] default to the shared 3 dp ring; a thinner ring passes both.
+ * Explicit-color ring for unscaled chrome or previews; artwork uses [ArtBox]'s tvOS ring.
+ * The focused element paints above its siblings so its outline can extend past its bounds.
  */
 fun Modifier.focusRing(
     isFocused: Boolean,
-    cornerRadius: Dp = ART_RADIUS,
+    cornerRadius: Dp = RING_RADIUS,
     color: Color,
     width: Dp = RING_WIDTH,
     gap: Dp = RING_GAP,
 ): Modifier = this
     .zIndex(if (isFocused) 1f else 0f)
     .drawWithContent {
-    drawContent()
-    if (!isFocused) return@drawWithContent
+        drawContent()
+        if (isFocused) drawFocusOutline(color, cornerRadius, width, gap)
+    }
+
+private fun DrawScope.drawFocusOutline(color: Color, cornerRadius: Dp, width: Dp, gap: Dp, scale: Float = 1f) {
+    val alpha = color.alpha
+    if (alpha <= 0f) return
     val strokeWidthPx = width.toPx()
     val outset = strokeWidthPx / 2f + gap.toPx()
+    val scaledWidth = size.width * scale
+    val scaledHeight = size.height * scale
+    val left = (size.width - scaledWidth) / 2f - outset
+    val top = (size.height - scaledHeight) / 2f - outset
+    val rectW = scaledWidth + outset * 2f
+    val rectH = scaledHeight + outset * 2f
+    val ringRadius = CornerRadius(cornerRadius.toPx() * scale + outset)
+
+    // Subtle dark halo behind the ring keeps bright rings razor-sharp over white artwork.
+    val haloWidthPx = strokeWidthPx + 2.dp.toPx()
     drawRoundRect(
-        color = color,
-        topLeft = Offset(-outset, -outset),
-        size = Size(size.width + outset * 2, size.height + outset * 2),
+        color = Color.Black.copy(alpha = 0.32f * alpha),
+        topLeft = Offset(left, top),
+        size = Size(rectW, rectH),
+        style = Stroke(width = haloWidthPx),
+        cornerRadius = ringRadius,
+    )
+
+    val ringBrush = Brush.linearGradient(
+        colorStops = arrayOf(
+            0f to color.copy(alpha = alpha),
+            0.45f to color.copy(alpha = alpha * 0.82f),
+            1f to color.copy(alpha = alpha * 0.96f),
+        ),
+        start = Offset(left, top),
+        end = Offset(left + rectW, top + rectH),
+    )
+    drawRoundRect(
+        brush = ringBrush,
+        topLeft = Offset(left, top),
+        size = Size(rectW, rectH),
         style = Stroke(width = strokeWidthPx),
-        cornerRadius = CornerRadius(cornerRadius.toPx() + outset),
+        cornerRadius = ringRadius,
     )
 }
 
@@ -309,9 +472,16 @@ private object SkeletonPulse {
                 if (!claimed && driverJob?.isActive != true && tryClaim()) {
                     driverJob = launch {
                         try {
-                            while (true) {
-                                alpha.animateTo(SKELETON_PULSE_MAX_ALPHA, tween(SKELETON_PULSE_DURATION_MS, easing = LinearEasing))
-                                alpha.animateTo(SKELETON_PULSE_MIN_ALPHA, tween(SKELETON_PULSE_DURATION_MS, easing = LinearEasing))
+                            val motion = coroutineContext[MotionDurationScale]
+                            snapshotFlow { (motion?.scaleFactor ?: 1f) > 0f }.collectLatest { enabled ->
+                                if (enabled) {
+                                    while (true) {
+                                        alpha.animateTo(SKELETON_PULSE_MAX_ALPHA, tween(SKELETON_PULSE_DURATION_MS, easing = LinearEasing))
+                                        alpha.animateTo(SKELETON_PULSE_MIN_ALPHA, tween(SKELETON_PULSE_DURATION_MS, easing = LinearEasing))
+                                    }
+                                } else {
+                                    alpha.snapTo(SKELETON_PULSE_MIN_ALPHA)
+                                }
                             }
                         } finally {
                             release()
@@ -572,22 +742,26 @@ fun CardArtImage(
     }
 }
 
-/** docs/07 §1: 3dp progress bar inside the art's bottom edge; fill=accent, track=accent@30%. */
+private val ProgressShape = RoundedCornerShape(50)
+
+/** Inset progress pill with a dark track so the white fill stays legible on bright artwork. */
 @Composable
 fun BoxScope.WatchProgressBar(fraction: Float) {
-    val accent = LocalAccent.current
+    val progress = if (fraction.isNaN()) 0f else fraction.coerceIn(0f, 1f)
     Box(
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
+            .padding(start = 8.dp, end = 8.dp, bottom = 3.dp)
             .height(3.dp)
-            .background(accent.progressTrack),
+            .clip(ProgressShape)
+            .background(JellybeamTheme.Notte.copy(alpha = 0.82f)),
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .fillMaxWidth(progress)
                 .height(3.dp)
-                .background(accent.accentInk),
+                .background(JellybeamTheme.Panna, ProgressShape),
         )
     }
 }
@@ -633,35 +807,26 @@ fun BoxScope.WatchBadge(indicator: WatchIndicator) {
     }
 }
 
-/**
- * §0.5's shared card-title block: fixed two-line reserved height, clipped with word-boundary
- * ellipsis on overflow. [CARD_TITLE_BLOCK_HEIGHT] (33dp) is [CARD_TITLE_LINE_HEIGHT] times two.
- */
+/** Always reserves two title lines, growing with the system font scale rather than clipping. */
 @Composable
 fun CardTitleText(title: String, color: Color, modifier: Modifier = Modifier) {
     BasicText(
         text = title,
+        minLines = 2,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.height(CARD_TITLE_BLOCK_HEIGHT),
-        style = TextStyle(
-            fontFamily = JellybeamTheme.Archivo,
-            fontWeight = FontWeight.SemiBold,
-            color = color,
-            fontSize = CARD_TITLE_FONT_SIZE,
-            lineHeight = CARD_TITLE_LINE_HEIGHT,
-        ),
+        modifier = modifier.heightIn(min = CARD_TITLE_BLOCK_HEIGHT).padding(top = CARD_TITLE_TOP_CLEARANCE),
+        style = archivo(color, CARD_TITLE_FONT_SIZE, FontWeight.SemiBold).copy(lineHeight = CARD_TITLE_LINE_HEIGHT),
     )
 }
 
-/** §0.3's card title face. */
-val CARD_TITLE_FONT_SIZE = 13.sp
+val CARD_TITLE_FONT_SIZE = 16.sp
 
-/** §0.5: `lineHeight` 1.25x the face. */
-val CARD_TITLE_LINE_HEIGHT = 16.25.sp
+val CARD_TITLE_LINE_HEIGHT = 20.sp
 
-/** §0.5: two lines, reserved whether or not the title wraps. */
-val CARD_TITLE_BLOCK_HEIGHT = 33.dp
+/** Two lines plus clearance for the downward edge of the raised artwork outline. */
+val CARD_TITLE_BLOCK_HEIGHT = 48.dp
+private val CARD_TITLE_TOP_CLEARANCE = 8.dp
 
 /** §7's resume-shelf thumb pill: small rounded label docked top-right by default; not
  * Resume-specific (a poster's episode tag docks it bottom-start).
@@ -680,7 +845,7 @@ fun BoxScope.TimingPill(text: String, alignment: Alignment = Alignment.TopEnd) {
             style = TextStyle(
                 fontFamily = JellybeamTheme.MartianMono,
                 color = JellybeamTheme.Panna2,
-                fontSize = 9.sp,
+                fontSize = 12.sp,
                 letterSpacing = (-0.02).em,
             ),
         )

@@ -32,6 +32,7 @@ import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.i18n.UiStrings
 import tv.jellybeam.i18n.rememberUiStrings
 import tv.jellybeam.i18n.uppercaseUi
@@ -100,7 +101,7 @@ internal fun MusicSongsScreen(
                 Column(Modifier.weight(1f)) {
                     PageTitle(title, 28)
                     Spacer(Modifier.height(6.dp))
-                    if (state.load == MusicLoad.Ready) BasicText(songStrip(source, state.count, strings), maxLines = 1, style = monoStyle(JellybeamTheme.Panna2, 11))
+                    if (state.load == MusicLoad.Ready) BasicText(songStrip(source, state.count, strings), maxLines = 1, style = monoStyle(JellybeamTheme.Panna2, TvDesign.Caption))
                 }
                 if (state.load == MusicLoad.Ready && state.songs.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -124,9 +125,9 @@ internal fun MusicSongsScreen(
                 MusicLoad.Loading -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     repeat(skeletonRowCount(null)) {
                         Row(Modifier.height(52.dp).padding(start = 30.dp), verticalAlignment = Alignment.CenterVertically) {
-                            MusicSkeleton(32.dp, 32.dp)
+                            MusicSkeleton(32.dp, 32.dp, radius = 6.dp)
                             Spacer(Modifier.width(12.dp))
-                            MusicSkeleton(240.dp, 14.dp)
+                            MusicSkeleton(240.dp, 14.dp, radius = 6.dp)
                         }
                     }
                 }
@@ -180,11 +181,11 @@ private fun SongListHeader(columns: SongColumns) {
         SongExtra.Year -> R.string.music_col_year
         null -> null
     }
-    Row(Modifier.fillMaxWidth().height(18.dp).padding(start = 74.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        MonoLine(stringResource(label), JellybeamTheme.Grigio, 9, Modifier.weight(1f))
-        if (extra != null) MonoLine(stringResource(extra), JellybeamTheme.Grigio, 9, Modifier.padding(end = if (columns.plays) 12.dp else 66.dp))
-        if (columns.plays) MonoLine(stringResource(R.string.music_col_plays), JellybeamTheme.Grigio, 9, Modifier.padding(end = 66.dp).width(PLAYS_WIDTH))
-        MonoLine(stringResource(R.string.music_col_time), JellybeamTheme.Grigio, 9, Modifier.width(55.dp))
+    Row(Modifier.fillMaxWidth().height(22.dp).padding(start = 74.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        MonoLine(stringResource(label), JellybeamTheme.Grigio, 13, Modifier.weight(1f))
+        if (extra != null) MonoLine(stringResource(extra), JellybeamTheme.Grigio, 13, Modifier.padding(end = if (columns.plays) 12.dp else 70.dp))
+        if (columns.plays) MonoLine(stringResource(R.string.music_col_plays), JellybeamTheme.Grigio, 13, Modifier.padding(end = 70.dp).width(PLAYS_WIDTH))
+        MonoLine(stringResource(R.string.music_col_time), JellybeamTheme.Grigio, 13, Modifier.width(60.dp))
     }
     Box(Modifier.fillMaxWidth().height(Dp.Hairline).background(JellybeamTheme.Hairline))
 }

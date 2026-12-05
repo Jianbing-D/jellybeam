@@ -56,21 +56,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -121,6 +124,7 @@ import tv.jellybeam.ui.music.LoadingDots
 import tv.jellybeam.AppGraph
 import tv.jellybeam.data.runCatchingCancellable
 import tv.jellybeam.ui.watchtogether.activeUserName
+import tv.jellybeam.TvDesign
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
@@ -130,6 +134,18 @@ import tv.jellybeam.i18n.uppercaseUi
 import tv.jellybeam.ui.cards.WIDE_ART_ASPECT
 import tv.jellybeam.ui.cards.CardArtImage
 import tv.jellybeam.ui.cards.CardFormatting
+import tv.jellybeam.ui.common.EdgeNudgeState
+import tv.jellybeam.ui.common.NudgeDirection
+import tv.jellybeam.ui.common.PILL_SHAPE
+import tv.jellybeam.ui.common.Pill
+import tv.jellybeam.ui.common.PillMetrics
+import tv.jellybeam.ui.common.UiSounds
+import tv.jellybeam.ui.common.bakedVerticalScrimBitmap
+import tv.jellybeam.ui.common.rememberEdgeNudgeState
+import tv.jellybeam.ui.common.tvControlLift
+import tv.jellybeam.ui.common.tvEdgeNudge
+import tv.jellybeam.ui.common.tvLiquidGlass
+import tv.jellybeam.ui.common.tvPressTracker
 import tv.jellybeam.ui.detail.DetailFormatting
 import tv.jellybeam.ui.focus.requestFocusUntilSuccess
 import kotlinx.coroutines.Job
@@ -148,26 +164,17 @@ import uniffi.jellybeam_core.SyncPlayGroup
 import uniffi.jellybeam_core.TrickplayMetaFfi
 import uniffi.jellybeam_core.TrickplayTileFfi
 
-/** Every dp/sp literal here traces to docs/12; [OsdColor] covers its `surface`/`bg` tokens, which
- * have no [JellybeamTheme] equivalent. */
 private object Osd {
-    val SAFE_INSET = 48.dp
-    val BLOCK_BOTTOM = 27.dp
-    val GAP_FULL = 7.dp
-    val GAP_MINIMAL = 7.dp
-    val SCRIM_HEIGHT_FULL = 200.dp
-    val SCRIM_HEIGHT_MINIMAL = 160.dp
+    val SAFE_INSET = TvDesign.SafeHorizontal
+    val BLOCK_BOTTOM = TvDesign.SafeVertical
+    val BLOCK_GAP = 8.dp
+    val TOP_SCRIM_HEIGHT = 152.dp
+    val BOTTOM_SCRIM_HEIGHT = 212.dp
     val TITLE_MAX_WIDTH = 530.dp
-    val TITLE_KICKER_GAP = 3.dp
-    val TITLE_MINIMAL_GAP = 10.dp
-    val TIME_ROW_GAP = 14.dp
-    val TIME_COL_FULL_LEFT = 120.dp
-    val TIME_COL_FULL_LEFT_HOURS = 156.dp
-    val TIME_COL_FULL_RIGHT = 160.dp
-    val TIME_COL_MINIMAL = 65.dp
-    val TRACK_HEIGHT_FULL = 2.dp
-    val TRACK_HEIGHT_MINIMAL = 2.dp
-    val TRACK_CANVAS_HEIGHT = 13.dp
+    val TRACK_HEIGHT = 5.dp
+    val TRACK_CANVAS_HEIGHT = 16.dp
+    val PLAYHEAD_RADIUS = 4.dp
+    val SEEK_RADIUS = 6.dp
     val CHAPTER_TICK_WIDTH = 1.dp
     val BUTTON_TARGET = 44.dp
     val BUTTON_GLYPH = 22.dp
@@ -179,33 +186,31 @@ private object Osd {
     const val DISABLED_ALPHA = 0.35f
     val SHEET_WIDTH = 450.dp
     val SHEET_MAX_Y = 350.dp
-    val SHEET_PAD_TOP = 32.dp
-    val SHEET_PAD_END = 48.dp
-    val SHEET_PAD_BOTTOM = 26.dp
-    val SHEET_PAD_START = 52.dp
-    val SHEET_FADE_HEIGHT = 40.dp
-    /** docs/12 §17: 81dp (18% of [SHEET_WIDTH]) transparent-to-tint fade before the fill goes
-     * constant. */
-    val SHEET_LEFT_FADE_WIDTH = 81.dp
+    val SHEET_PADDING = 22.dp
     val MENU_WIDTH = 170.dp
     /** Wider than [MENU_WIDTH]: chapter rows carry a wrapped title under the number. */
     val CHAPTERS_MENU_WIDTH = 260.dp
-    val MENU_RADIUS = 5.dp
-    val MENU_V_PADDING = 10.dp
+    val MENU_PADDING = 8.dp
 }
 
-/** docs/12 §0's `surface`/`bg` tokens -- distinct from [JellybeamTheme.Surface]/
- * [JellybeamTheme.SurfacePanel], used elsewhere in the app's chrome. */
-private object OsdColor {
-    val Surface = Color(0xFF0B0908)
-    val ScrimBase = Color(0xFF070605)
+/** A tinted liquid-glass plate remains legible even when a bright frame is visible behind it. */
+@Composable
+internal fun Modifier.playerGlassPlate(cornerRadius: Dp = TvDesign.PanelRadius): Modifier =
+    tvLiquidGlass(cornerRadius = cornerRadius, filmMode = true)
+        .clip(RoundedCornerShape(cornerRadius))
+
+/** Compatibility overload deriving [cornerRadius] from [shape] when callers pass a [Shape]. */
+@Composable
+internal fun Modifier.playerGlassPlate(shape: Shape): Modifier {
+    val radius = when (shape) {
+        PILL_SHAPE, CircleShape -> 999.dp
+        else -> TvDesign.PanelRadius
+    }
+    return tvLiquidGlass(cornerRadius = radius, filmMode = true).clip(shape)
 }
 
 /** docs/12 §2's safe inset, for overlays that only need to clear the control zone. */
 private val OSD_MARGIN = Osd.SAFE_INSET
-
-/** docs/28 §1 (1f): the group readout's top inset. */
-private val GROUP_READOUT_TOP = 28.dp
 
 private const val IDLE_TICK_MS = 250L
 
@@ -222,8 +227,7 @@ private val CONTROL_ZONE_HEIGHT_MINIMAL = 120.dp
 private fun controlZoneHeight(osdDetail: OsdDetailSetting): Dp =
     if (osdDetail == OsdDetailSetting.FULL) CONTROL_ZONE_HEIGHT_FULL else CONTROL_ZONE_HEIGHT_MINIMAL
 
-/** Where OSD menus rest: above the whole OSD block, title and stream line included, so they never
- * cover that line; the control zone stands in until the block has measured. */
+/** Menus clear the measured transport block, or its reserved zone before the first measurement. */
 private fun menuBottomPx(osdBlockHeightPx: Int, osdDetail: OsdDetailSetting, density: Density): Float =
     maxOf(osdBlockHeightPx.toFloat(), with(density) { controlZoneHeight(osdDetail).toPx() })
 
@@ -379,11 +383,26 @@ private fun chipAudioLabel(strings: UiStrings, codec: String?, channels: Int?): 
 
 /**
  * Subtitle bottom-padding fraction while the OSD is hidden vs. shown. 0.08 pins Media3
- * SubtitleView's own DEFAULT_BOTTOM_PADDING_FRACTION (not stably re-exported); 0.24 clears the
- * OSD's whole bottom band.
+ * SubtitleView's own DEFAULT_BOTTOM_PADDING_FRACTION (not stably re-exported); 0.28 is the floor
+ * when the OSD is shown, raised dynamically from measured OSD height so cues never touch the bar.
  */
 private const val SUBTITLE_BOTTOM_FRACTION_DEFAULT = 0.08f
-private const val SUBTITLE_BOTTOM_FRACTION_OSD = 0.24f
+private const val SUBTITLE_BOTTOM_FRACTION_OSD_FLOOR = 0.28f
+private val SUBTITLE_OSD_CLEARANCE = 24.dp
+
+/** Bottom-padding fraction needed to clear the measured OSD block (and optional seek preview) with a margin. */
+private fun subtitleOsdBottomFraction(
+    osdBlockHeightPx: Int,
+    osdDetail: OsdDetailSetting,
+    previewShown: Boolean,
+    viewportHeightPx: Float,
+    density: Density,
+): Float {
+    if (viewportHeightPx <= 0f) return SUBTITLE_BOTTOM_FRACTION_OSD_FLOOR
+    val extraPx = with(density) { (SUBTITLE_OSD_CLEARANCE + if (previewShown) 48.dp else 0.dp).toPx() }
+    val osdTopPx = menuBottomPx(osdBlockHeightPx, osdDetail, density) + extraPx
+    return (osdTopPx / viewportHeightPx).coerceIn(SUBTITLE_BOTTOM_FRACTION_OSD_FLOOR, 0.55f)
+}
 
 /** docs/09: [captionColors]' presets, or Android's caption style when the user defers to it. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -408,10 +427,10 @@ private enum class SimpleGlyph { TRACKS, CHAPTERS, LIBRARY_INFO, STATS }
 private enum class TransportGlyph { PLAY, PAUSE }
 
 /** docs/12 §0: every stroked glyph line is 0.8dp. */
-private val GLYPH_STROKE_WIDTH = 0.8.dp
+private val GLYPH_STROKE_WIDTH = 1.4.dp
 
 /** docs/12 §0: the STATS pulse glyph alone is drawn heavier, at 0.95dp. */
-private val STATS_PULSE_STROKE_WIDTH = 0.95.dp
+private val STATS_PULSE_STROKE_WIDTH = 1.6.dp
 
 // docs/12 §0: solid marks max 2.5dp wide; at 22dp [Osd.BUTTON_GLYPH] that's
 // ~0.11 (2.5/22), the cap for PAUSE_BAR_WIDTH_FRACTION and EpisodeGlyph's bar fraction.
@@ -593,10 +612,10 @@ internal fun DrawScope.drawSkipGlyph(forward: Boolean, tint: Color) {
 }
 
 /** SPEED's own button content is a text label, not a Canvas glyph (docs/12 §8 row 6): live rate,
- * tinted accent whenever it isn't 1x, even unfocused. */
+ * tinted accent when unfocused and not 1x; focused uses high-contrast [focusedTint] over white [JellybeamTheme.Panna]. */
 @Composable
-private fun SpeedButtonLabel(rate: Float, focusedTint: Color, modifier: Modifier = Modifier) {
-    val tint = if (rate != 1f) LocalAccent.current.accentInk else focusedTint
+private fun SpeedButtonLabel(rate: Float, focused: Boolean, focusedTint: Color, modifier: Modifier = Modifier) {
+    val tint = if (!focused && rate != 1f) LocalAccent.current.accentInk else focusedTint
     BasicText(
         text = formatSpeedLabel(rate),
         modifier = modifier,
@@ -686,7 +705,7 @@ private const val FLASH_FADE_OUT_UNTIL_MS = 720
 private val CENTER_FLASH_DIAMETER = 112.dp
 private val CENTER_FLASH_ICON_SIZE = 48.dp
 
-private data class CenterFlashContent(val text: String? = null, val icon: TransportGlyph? = null, val numeral: String? = null)
+private data class CenterFlashContent(val skipForward: Boolean? = null, val icon: TransportGlyph? = null, val numeral: String? = null)
 
 private val TRACK_PICKER_WIDTH = 320.dp
 private val TRACK_ROW_H_PADDING = 16.dp
@@ -738,6 +757,8 @@ internal fun PlaybackScreen(
     var osdVisible by remember { mutableStateOf(osd.isVisible) }
     val trickplayPreview = remember { TrickplaySeekPreviewController() }
     var trickplayPreviewState by remember { mutableStateOf(trickplayPreview.preview) }
+    var seekChipTargetMs by remember { mutableStateOf<Long?>(null) }
+    var seekChipShownAtMs by remember { mutableLongStateOf(0L) }
     var centerFlash by remember { mutableStateOf<CenterFlashContent?>(null) }
     val flashAlpha = remember { Animatable(0f) }
     var flashJob by remember { mutableStateOf<Job?>(null) }
@@ -750,6 +771,8 @@ internal fun PlaybackScreen(
     }
     /** The button row's focused identity; null only while another overlay owns interaction. */
     var focusedButton by remember { mutableStateOf<ControlButton?>(null) }
+    val buttonRowEdgeNudge = rememberEdgeNudgeState()
+    var buttonRowSelectPressed by remember { mutableStateOf(false) }
     /** docs/15 §4: the button that opened the current nested surface, captured before
      * [focusedButton] is cleared, consumed by `restoreInvokerFocus` on close. */
     var menuInvoker by remember { mutableStateOf<ControlButton?>(null) }
@@ -813,6 +836,7 @@ internal fun PlaybackScreen(
     val glideSurfaceState = remember { mutableStateOf<GlideSurfaceState?>(null) }
     /** Bumped on every `glide.onKeyDown` that returns `true`, to (re)start the tick loop below. */
     var glideEpoch by remember { mutableIntStateOf(0) }
+    var wakeKey by remember(glide) { mutableStateOf<Key?>(null) }
 
     LaunchedEffect(glide, glideEpoch) {
         if (glide == null) return@LaunchedEffect
@@ -829,8 +853,28 @@ internal fun PlaybackScreen(
         glide?.setChapterStarts(viewModel.glideChapterStartsMs())
     }
 
+    // Mute D-pad audio feedback while watching unobstructed video; always restore when leaving the player.
+    val overlaysVisible = !inPictureInPicture && (
+        osdVisible ||
+            state.playerMenuOpen ||
+            state.nextUp != null ||
+            state.stillWatching != null
+        )
+    LaunchedEffect(overlaysVisible) {
+        UiSounds.setMutedForPlayback(!overlaysVisible)
+    }
+    DisposableEffect(Unit) {
+        onDispose { UiSounds.setMutedForPlayback(false) }
+    }
+
     // docs/12 §9: revealing the OSD ends any active glide; glide never reveals/pins the OSD.
+    // Clear wakeKey whenever OSD hides (or focus resets) so a missed KeyUp can never leave a stale wakeKey.
     LaunchedEffect(osdVisible) {
+        if (!osdVisible) {
+            wakeKey = null
+            seekChipTargetMs = null
+            buttonRowSelectPressed = false
+        }
         val g = glide
         if (osdVisible && g != null && g.resetIfActive()) {
             glideSurfaceState.value = g.surface
@@ -856,8 +900,8 @@ internal fun PlaybackScreen(
         focusedButton = reconcileFocusedButton(focusedButton, visibleButtons)
     }
 
-    fun flash(text: String, numeral: String? = null) {
-        centerFlash = CenterFlashContent(text = text, numeral = numeral)
+    fun flash(forward: Boolean, numeral: String? = null) {
+        centerFlash = CenterFlashContent(skipForward = forward, numeral = numeral)
         flashJob?.cancel()
         flashJob = scope.launch {
             flashAlpha.snapTo(0f)
@@ -982,6 +1026,7 @@ internal fun PlaybackScreen(
     })
 
     LaunchedEffect(focusRestoreEpoch) {
+        wakeKey = null
         requestFocusUntilSuccess { focusRequester.requestFocus() }
     }
 
@@ -992,6 +1037,9 @@ internal fun PlaybackScreen(
             osdVisible = osd.isVisible
             trickplayPreview.tick()
             trickplayPreviewState = trickplayPreview.preview
+            if (seekChipTargetMs != null && Clock.SYSTEM.nowMs() - seekChipShownAtMs >= 1_500L) {
+                seekChipTargetMs = null
+            }
             activeSegment = if (viewModel.state.value.skipUndo == null) {
                 SkipSegment.activeSegment(state.mediaSegments, viewModel.positionTicks.value)
                     ?.takeIf {
@@ -1027,6 +1075,7 @@ internal fun PlaybackScreen(
         state.nextUp != null ||
         state.stillWatching != null ||
         trickplayPreviewState != null ||
+        seekChipTargetMs != null ||
         state.reconnecting != null ||
         group?.prompt == true
     LaunchedEffect(pinned) {
@@ -1179,8 +1228,12 @@ internal fun PlaybackScreen(
         }
     }
 
-    val handleKeyEvent = remember(viewModel, sheetScrollState, sheetScrollStepPx, glide) {
+    val handleKeyEvent = remember(viewModel, sheetScrollState, sheetScrollStepPx, glide, buttonRowEdgeNudge) {
         keyHandler@{ event: KeyEvent ->
+            UiSounds.onKey(event.nativeKeyEvent)
+            if (event.type == KeyEventType.KeyUp && event.key in SELECT_KEYS) {
+                buttonRowSelectPressed = false
+            }
             // docs/12 §16: the open delay control owns every key, first, so Select's release and the
             // hidden-OSD seek and reveal rules below never see them; unlisted keys (transport, Back) pass.
             if (viewModel.state.value.subtitleDelay != null) {
@@ -1196,6 +1249,7 @@ internal fun PlaybackScreen(
             // docs/12 §9: every Left/Right KeyUp reaches the glide machine regardless of OSD
             // visibility; an unstarted glide reports unconsumed. A release whose direction didn't
             // start the current cycle is ignored (reversal).
+            if (event.type == KeyEventType.KeyUp && event.key == wakeKey) wakeKey = null
             if (event.type != KeyEventType.KeyDown) {
                 if (event.type == KeyEventType.KeyUp && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)) {
                     val g = glide
@@ -1254,7 +1308,7 @@ internal fun PlaybackScreen(
                         if (targetTicks != null) {
                             // centerFlash renders independent of osdVisible, so this flashes
                             // whether the OSD is hidden or shown.
-                            flash(if (forward) "⏭" else "⏮", Chapters.nameAt(current.chapters, targetTicks))
+                            flash(forward, Chapters.nameAt(current.chapters, targetTicks))
                         }
                         return@keyHandler true
                     }
@@ -1271,13 +1325,22 @@ internal fun PlaybackScreen(
                 }
                 val baseMs = if (direction == SeekDirection.BACK) current.skipBackMs else current.skipForwardMs
                 val signedMs = baseMs * if (direction == SeekDirection.BACK) -1L else 1L
+                val beforeMs = PlaybackTicks.ticksToMs(viewModel.positionTicks.value)
+                val durationMs = current.durationTicks?.let(PlaybackTicks::ticksToMs)
                 // Hidden seeks have no preview UI, so skip the trickplay tile lookup too -- no
                 // unused FFI work on the D-pad hot path.
                 val result = viewModel.seek(signedMs, resolveTrickplay = showFeedback)
                 if (showFeedback) {
-                    val glyph = if (direction == SeekDirection.BACK) "◀◀" else "▶▶"
-                    flash(glyph, strings.get(R.string.player_seek_flash_seconds, baseMs / 1000L))
-                    if (result != null) trickplayPreview.show(result.targetPositionMs, result.tile) else trickplayPreview.clear()
+                    flash(direction == SeekDirection.FORWARD, strings.get(R.string.player_seek_flash_seconds, baseMs / 1000L))
+                    if (result != null) {
+                        trickplayPreview.show(result.targetPositionMs, result.tile)
+                        seekChipTargetMs = null
+                    } else {
+                        trickplayPreview.clear()
+                        // Show a time/chapter preview chip even when trickplay metadata is unavailable.
+                        seekChipTargetMs = SeekMath.clampSeekTarget(beforeMs, signedMs, durationMs)
+                        seekChipShownAtMs = Clock.SYSTEM.nowMs()
+                    }
                     trickplayPreviewState = trickplayPreview.preview
                 }
             }
@@ -1321,42 +1384,36 @@ internal fun PlaybackScreen(
                 }
             }
 
-            // Most keys wake a hidden OSD; Left/Right are silent seek shortcuts, and the media
-            // transport keys never get here ([MediaKeys.route] above).
-            if (!osdVisible) {
-                // Back is a navigation level, not an OSD-wake key -- must reach BackHandler when
-                // hidden.
-                if (event.key == Key.Back || event.key == Key.Escape) return@keyHandler false
-                if (event.key in SELECT_KEYS) {
-                    val undo = viewModel.state.value.skipUndo
-                    val segment = activeSegment
-                    // A held Select must not skip and then undo itself.
-                    when (
-                        SkipSelectRouting.resolveSelect(
-                            osdVisible = false,
-                            pillFocused = false,
-                            segmentShown = current.skipPillVisible(segment),
-                            undoShown = undo != null,
-                            nextUpShown = current.nextUp != null,
-                            stillWatchingShown = current.stillWatching != null,
-                        )
-                    ) {
-                        SelectRoute.UNDO -> if (event.nativeKeyEvent.repeatCount == 0 && undo != null) undoSkipNow()
-                        SelectRoute.SKIP_SEGMENT -> if (event.nativeKeyEvent.repeatCount == 0 && segment != null) skipSegmentNow(segment)
-                        SelectRoute.PLAY_NEXT, SelectRoute.ACTIVATE_FOCUSED, SelectRoute.REVEAL_OSD -> revealOsdToPlayPause()
-                    }
-                    return@keyHandler true
-                }
-                when (event.key) {
-                    // docs/12 §9: first press fires the tap seek immediately via
-                    // `glide.onKeyDown` -> `GlideHost.tapSeek`, then starts the hold timer.
-                    // `glide == null` falls back to plain tap seek.
-                    Key.DirectionLeft -> if (event.nativeKeyEvent.repeatCount == 0) hiddenSeek(GlideDirection.BACK, SeekDirection.BACK)
-                    Key.DirectionRight -> if (event.nativeKeyEvent.repeatCount == 0) hiddenSeek(GlideDirection.FORWARD, SeekDirection.FORWARD)
-                    else -> revealOsdToPlayPause()
+            // A tap wakes chrome; a fresh non-repeat key clears any prior wakeKey (e.g. if a KeyUp was missed).
+            if (event.nativeKeyEvent.repeatCount == 0 && wakeKey != null) {
+                wakeKey = null
+            }
+            // Keeping the same horizontal key held deliberately enters glide without leaving wakeKey stale.
+            if (wakeKey == event.key && event.nativeKeyEvent.repeatCount > 0) {
+                if (osdVisible && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)) {
+                    wakeKey = null
+                    osd.hide()
+                    osdVisible = false
+                    if (event.key == Key.DirectionLeft) hiddenSeek(GlideDirection.BACK, SeekDirection.BACK)
+                    else hiddenSeek(GlideDirection.FORWARD, SeekDirection.FORWARD)
                 }
                 return@keyHandler true
             }
+            if (!osdVisible) {
+                if (event.key == Key.Back || event.key == Key.Escape) return@keyHandler false
+                if (event.nativeKeyEvent.repeatCount != 0) return@keyHandler true
+                // Skip/Undo prompts are visible controls even when the transport layer is hidden.
+                if (event.key in SELECT_KEYS && current.skipUndo != null) {
+                    undoSkipNow()
+                } else if (event.key in SELECT_KEYS && current.skipPillVisible(activeSegment) && activeSegment != null) {
+                    skipSegmentNow(activeSegment!!)
+                } else {
+                    wakeKey = event.key
+                    revealOsdToPlayPause()
+                }
+                return@keyHandler true
+            }
+            if (event.key in SELECT_KEYS && event.nativeKeyEvent.repeatCount > 0) return@keyHandler true
 
             // Android's Back dispatcher owns the real Back key; handling
             // KeyDown here closes one layer, then KeyUp closes a second
@@ -1463,9 +1520,14 @@ internal fun PlaybackScreen(
             // wrap. [focusedButton] stores the resulting identity, not a
             // position, so a later press against a changed list re-derives
             // fresh (see [PlaybackScreen]'s class doc).
-            fun moveFocus(delta: Int) {
+            fun moveFocus(delta: Int, repeatCount: Int) {
                 val idx = focusedButton?.let { currentButtons.indexOf(it) }?.takeIf { it >= 0 } ?: 0
-                focusedButton = currentButtons.getOrNull((idx + delta).coerceIn(0, currentButtons.lastIndex.coerceAtLeast(0)))
+                val lastIdx = currentButtons.lastIndex.coerceAtLeast(0)
+                val nextIdx = (idx + delta).coerceIn(0, lastIdx)
+                if (nextIdx == idx && currentButtons.isNotEmpty() && repeatCount == 0) {
+                    buttonRowEdgeNudge.trigger(if (delta < 0) NudgeDirection.Left else NudgeDirection.Right)
+                }
+                focusedButton = currentButtons.getOrNull(nextIdx)
             }
 
             when (event.key) {
@@ -1501,6 +1563,10 @@ internal fun PlaybackScreen(
                     } else {
                         val focused = focusedButton
                         if (focused != null) {
+                            if (event.nativeKeyEvent.repeatCount == 0) {
+                                buttonRowSelectPressed = true
+                                UiSounds.select()
+                            }
                             // docs/12 §8/§9: acts on `focused` directly, not
                             // re-derived from [currentButtons] -- a vanished
                             // target is already a safe no-op at the
@@ -1556,9 +1622,9 @@ internal fun PlaybackScreen(
                         pillFocused = false
                         if (focusedButton == null) focusPlayPauseOrFirst()
                     } else if (event.key == Key.DirectionLeft) {
-                        moveFocus(-1)
+                        moveFocus(-1, event.nativeKeyEvent.repeatCount)
                     } else if (event.key == Key.DirectionRight) {
-                        moveFocus(1)
+                        moveFocus(1, event.nativeKeyEvent.repeatCount)
                     } else if (event.key == Key.DirectionDown &&
                         focusedButton == null && current.nextUp == null && current.stillWatching == null
                     ) {
@@ -1571,7 +1637,7 @@ internal fun PlaybackScreen(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
@@ -1579,6 +1645,10 @@ internal fun PlaybackScreen(
             .focusable()
             .onPreviewKeyEvent(handleKeyEvent),
     ) {
+        val safeWidth = (maxWidth - Osd.SAFE_INSET * 2).coerceAtLeast(0.dp)
+        val sheetWidth = (safeWidth * 0.48f).coerceAtMost(Osd.SHEET_WIDTH)
+        val sheetOpen = state.statsSheetLive != null || state.libraryInfoOverlay != null
+        val rightStatusShown = group != null || state.bufferingInfo != null || state.reconnecting != null
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -1609,9 +1679,19 @@ internal fun PlaybackScreen(
                 // docs/12 §16: SubtitleView lays out cues within its own measured bounds, ignoring
                 // the sheet drawn over it. Shrinking the view's right margin by the sheet width
                 // reflows cues into the remaining left column; reset to 0 when no sheet is open.
-                val sheetOpen = state.statsSheetLive != null || state.libraryInfoOverlay != null
-                val sheetMarginPx = if (sheetOpen) with(density) { Osd.SHEET_WIDTH.roundToPx() } else 0
-                val osdFraction = if (osdVisible) SUBTITLE_BOTTOM_FRACTION_OSD else SUBTITLE_BOTTOM_FRACTION_DEFAULT
+                val sheetMarginPx = if (sheetOpen) with(density) { (sheetWidth + Osd.SAFE_INSET).roundToPx() } else 0
+                val viewportHeightPx = with(density) { maxHeight.toPx() }
+                val osdFraction = if (osdVisible) {
+                    subtitleOsdBottomFraction(
+                        osdBlockHeightPx = osdBlockHeightPx,
+                        osdDetail = state.osdDetail,
+                        previewShown = trickplayPreviewState != null || seekChipTargetMs != null,
+                        viewportHeightPx = viewportHeightPx,
+                        density = density,
+                    )
+                } else {
+                    SUBTITLE_BOTTOM_FRACTION_DEFAULT
+                }
                 val positionFraction = subtitlePositionBottomFraction(state.subtitleStyle.position)
                 listOfNotNull(playerView.subtitleView, sidecarView).forEach { view ->
                     view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * state.subtitleStyle.scale)
@@ -1649,11 +1729,8 @@ internal fun PlaybackScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     if (content.icon != null) {
                         TransportIcon(glyph = content.icon, tint = JellybeamTheme.Panna, size = CENTER_FLASH_ICON_SIZE)
-                    } else if (content.text != null) {
-                        BasicText(
-                            text = content.text,
-                            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 48.sp),
-                        )
+                    } else if (content.skipForward != null) {
+                        Canvas(Modifier.size(CENTER_FLASH_ICON_SIZE)) { drawSkipGlyph(content.skipForward, JellybeamTheme.Panna) }
                     }
                     content.numeral?.let {
                         BasicText(
@@ -1666,16 +1743,37 @@ internal fun PlaybackScreen(
         }
 
         if (osdVisible && state.phase == PlaybackUiState.Phase.READY) {
-            OsdBottomScrim(osdDetail = state.osdDetail, modifier = Modifier.align(Alignment.BottomStart))
+            OsdScrims(
+                top = Modifier.align(Alignment.TopCenter),
+                bottom = Modifier.align(Alignment.BottomCenter),
+            )
+            OsdTitleLine(
+                state = state,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = Osd.SAFE_INSET, top = TvDesign.SafeVertical)
+                    .widthIn(max = minOf(Osd.TITLE_MAX_WIDTH, if (sheetOpen || rightStatusShown) safeWidth * 0.49f else safeWidth)),
+            )
 
-            trickplayPreviewState?.let { preview ->
-                viewModel.trickplayMeta?.let { meta ->
-                    BoxWithConstraints(modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = controlZoneHeight(state.osdDetail) + 16.dp)) {
+            val activeSeekTargetMs = trickplayPreviewState?.targetPositionMs ?: seekChipTargetMs
+            val menuBottomPx = menuBottomPx(osdBlockHeightPx, state.osdDetail, density)
+            val previewBottomPadding = with(density) { menuBottomPx.toDp() } + 16.dp
+            activeSeekTargetMs?.let { targetMs ->
+                val meta = if (trickplayPreviewState != null) viewModel.trickplayMeta else null
+                val durationMs = state.durationTicks?.let { PlaybackTicks.ticksToMs(it) }
+                val targetFraction = if (durationMs != null && durationMs > 0L) {
+                    (targetMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                val chapterName = Chapters.nameAt(state.chapters, PlaybackTicks.msToTicks(targetMs))
+                BoxWithConstraints(modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = previewBottomPadding)) {
+                    if (meta != null) {
                         val panelWidth = TrickplayTransport.previewWidthDp(state.seekPreviewSize)
-                        val durationMs = state.durationTicks?.let { PlaybackTicks.ticksToMs(it) }
                         val offsetX = if (durationMs != null && durationMs > 0L) {
-                            val fraction = (preview.targetPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                            val raw = maxWidth * fraction - panelWidth / 2f
+                            val inset = Osd.SAFE_INSET + Osd.SEEK_RADIUS
+                            val trackWidth = (maxWidth - inset * 2).coerceAtLeast(0.dp)
+                            val raw = inset + trackWidth * targetFraction - panelWidth / 2f
                             raw.coerceIn(0.dp, (maxWidth - panelWidth).coerceAtLeast(0.dp))
                         } else {
                             OSD_MARGIN
@@ -1684,9 +1782,34 @@ internal fun PlaybackScreen(
                             meta = meta,
                             tileBitmap = previewTile,
                             widthDp = panelWidth,
-                            targetPositionMs = preview.targetPositionMs,
-                            chapterName = Chapters.nameAt(state.chapters, PlaybackTicks.msToTicks(preview.targetPositionMs)),
+                            targetPositionMs = targetMs,
+                            chapterName = chapterName,
                             modifier = Modifier.offset(x = offsetX),
+                        )
+                    } else {
+                        TrickplaySeekPreviewPanel(
+                            meta = null,
+                            tileBitmap = null,
+                            widthDp = 0.dp,
+                            targetPositionMs = targetMs,
+                            chapterName = chapterName,
+                            modifier = Modifier.layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                val marginPx = OSD_MARGIN.roundToPx()
+                                val insetPx = (Osd.SAFE_INSET + Osd.SEEK_RADIUS).roundToPx()
+                                val trackWidthPx = (constraints.maxWidth - insetPx * 2).coerceAtLeast(0)
+                                val targetXPx = if (durationMs != null && durationMs > 0L) {
+                                    insetPx + trackWidthPx * targetFraction
+                                } else {
+                                    marginPx.toFloat()
+                                }
+                                val rawX = targetXPx - placeable.width / 2f
+                                val maxX = (constraints.maxWidth - marginPx - placeable.width).coerceAtLeast(marginPx).toFloat()
+                                val clampedX = rawX.coerceIn(marginPx.toFloat(), maxX)
+                                layout(placeable.width, placeable.height) {
+                                    placeable.placeRelative(clampedX.roundToInt(), 0)
+                                }
+                            },
                         )
                     }
                 }
@@ -1694,16 +1817,20 @@ internal fun PlaybackScreen(
 
             OsdBlock(
                 state = state,
-                directPlayDetail = state.playbackStatsDetail,
+                seekPreviewMs = activeSeekTargetMs,
                 visibleButtons = visibleButtons,
-                focusedButton = if (pillFocused) null else focusedButton,
+                focusedButton = if (pillFocused || state.playerMenuOpen) null else focusedButton,
+                selectPressed = buttonRowSelectPressed && !pillFocused && !state.playerMenuOpen,
+                buttonRowEdgeNudge = buttonRowEdgeNudge,
                 groupHelper = groupHelper,
                 positionTicks = viewModel.positionTicks,
                 bufferedPositionTicks = viewModel.bufferedPositionTicks,
                 onButtonCentersMeasured = { buttonCentersPx.value = it },
                 modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().onSizeChanged { osdBlockHeightPx = it.height },
             )
-            val menuBottomPx = menuBottomPx(osdBlockHeightPx, state.osdDetail, density)
+            val sheetMaxHeight = (maxHeight - TvDesign.SafeVertical - MENU_GAP - with(density) { menuBottomPx.toDp() })
+                .coerceIn(0.dp, Osd.SHEET_MAX_Y)
+            val sheetPosition = Modifier.align(Alignment.TopEnd).padding(top = TvDesign.SafeVertical, end = Osd.SAFE_INSET)
 
             if (state.speedMenuOpen) {
                 val anchorX = buttonCentersPx.value[ControlButton.SPEED] ?: 0f
@@ -1741,7 +1868,6 @@ internal fun PlaybackScreen(
                             label = "${index + 1}",
                             subtitle = Chapters.menuTitle(chapter.name),
                             trailing = PlaybackTimeFormat.format(PlaybackTicks.ticksToMs(chapter.startPositionTicks)),
-                            trailingMuted = true,
                             leading = if (index == currentIndex) OsdRowLeading.CURRENT_DOT else OsdRowLeading.NONE,
                             focused = index == chaptersMenuFocusIndex,
                         )
@@ -1769,15 +1895,22 @@ internal fun PlaybackScreen(
                             subtitleDelayMs = subtitleDelayMs,
                         )
                     }
-                    OsdSheetContainer(kicker = strings.get(R.string.player_sheet_stats_kicker).uppercaseUi(), scrollState = sheetScrollState, modifier = Modifier.align(Alignment.TopEnd)) {
+                    OsdSheetContainer(
+                        kicker = strings.get(R.string.player_sheet_stats_kicker),
+                        scrollState = sheetScrollState,
+                        width = sheetWidth,
+                        maxHeight = sheetMaxHeight,
+                        modifier = sheetPosition,
+                    ) {
                         StatsSpansText(
                             spans = content.headline,
-                            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 15.sp),
+                            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Body),
                             accentColor = JellybeamTheme.Panna,
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         val liveRows = StatsSheetFormat.liveRows(strings, live)
                         val labelWidth = statsLabelWidth(content.rows.map { it.label } + liveRows.map { it.label })
+                            .coerceAtMost((sheetWidth - Osd.SHEET_PADDING * 2).coerceAtLeast(0.dp) * 0.42f)
                         content.rows.forEach { row ->
                             StatsGridRow(label = row.label, value = row.value, labelWidth = labelWidth)
                             Spacer(modifier = Modifier.height(6.dp))
@@ -1792,8 +1925,8 @@ internal fun PlaybackScreen(
                                 text = strings.get(R.string.player_stats_file, fileName),
                                 style = TextStyle(
                                     fontFamily = JellybeamTheme.MartianMono,
-                                    color = Color(0xFFA69C8E),
-                                    fontSize = 10.5.sp,
+                                    color = JellybeamTheme.Panna2,
+                                    fontSize = TvDesign.Caption,
                                 ),
                             )
                         }
@@ -1802,15 +1935,21 @@ internal fun PlaybackScreen(
             }
 
             state.libraryInfoOverlay?.let { overlay ->
-                OsdSheetContainer(kicker = strings.get(R.string.player_sheet_library_kicker).uppercaseUi(), scrollState = sheetScrollState, modifier = Modifier.align(Alignment.TopEnd)) {
+                OsdSheetContainer(
+                    kicker = strings.get(R.string.player_sheet_library_kicker),
+                    scrollState = sheetScrollState,
+                    width = sheetWidth,
+                    maxHeight = sheetMaxHeight,
+                    modifier = sheetPosition,
+                ) {
                     when (overlay) {
                         LibraryInfoOverlayState.Loading -> BasicText(
                             text = strings.get(R.string.player_library_loading),
-                            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 15.sp),
+                            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = TvDesign.Body),
                         )
                         LibraryInfoOverlayState.Unavailable -> BasicText(
                             text = strings.get(R.string.player_library_unavailable),
-                            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 15.sp),
+                            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = TvDesign.Body),
                         )
                         is LibraryInfoOverlayState.Content -> LibrarySheetBody(overlay.value)
                     }
@@ -1901,15 +2040,16 @@ internal fun PlaybackScreen(
             }
         }
 
-        if (state.phase == PlaybackUiState.Phase.READY && (group != null || state.bufferingInfo != null || state.reconnecting != null)) {
+        if (state.phase == PlaybackUiState.Phase.READY && rightStatusShown) {
             // docs/28 §1: the group readout heads the top-right stack, so the status pills sit under it.
             Column(
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = if (group != null) GROUP_READOUT_TOP else OSD_MARGIN, end = OSD_MARGIN),
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .padding(top = TvDesign.SafeVertical, end = OSD_MARGIN)
+                    .widthIn(max = safeWidth * 0.46f),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 group?.let {
-                    val sheetOpen = state.statsSheetLive != null || state.libraryInfoOverlay != null
                     GroupReadout(group = it, osdVisible = osdVisible, sheetOpen = sheetOpen, onNoticeRead = viewModel::syncPlayNoticesShown)
                 }
                 state.bufferingInfo?.let { BufferingPill(info = it) }
@@ -1923,68 +2063,67 @@ internal fun PlaybackScreen(
 /** docs/12 §12's fixed rate ladder, shared by the speed menu rows and the pill's CURRENT lookup. */
 private val SPEED_OPTIONS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
-// -- OSD block: scrim, title, time+scrubber, button row (docs/12 §2-§8) ---
+// -- OSD chrome: title at the top, timeline and controls at the bottom ---
 
-/**
- * docs/12 §2's bottom scrim. Gradient stops convert the spec's "percent from bottom" convention
- * (CSS `linear-gradient(0deg,...)`) into [Brush.verticalGradient]'s "0=top,1=bottom" fractions: a
- * stop at `p` from bottom becomes `1-p` from top.
- */
+private val OSD_TOP_SCRIM_STOPS = listOf(
+    0f to 0.96f,
+    0.39f to 0.78f,
+    0.72f to 0.28f,
+    1f to 0f,
+)
+
+private val OSD_BOTTOM_SCRIM_STOPS = listOf(
+    0f to 0f,
+    0.24f to 0.40f,
+    0.49f to 0.79f,
+    1f to 0.96f,
+)
+
 @Composable
-private fun OsdBottomScrim(osdDetail: OsdDetailSetting, modifier: Modifier = Modifier) {
-    val height = if (osdDetail == OsdDetailSetting.FULL) Osd.SCRIM_HEIGHT_FULL else Osd.SCRIM_HEIGHT_MINIMAL
-    val brush = remember(osdDetail) {
-        val stops = if (osdDetail == OsdDetailSetting.FULL) {
-            arrayOf(
-                0.00f to OsdColor.ScrimBase.copy(alpha = 0f),
-                0.34f to OsdColor.ScrimBase.copy(alpha = 0.56f),
-                0.64f to OsdColor.ScrimBase.copy(alpha = 0.83f),
-                1.00f to OsdColor.ScrimBase.copy(alpha = 0.90f),
-            )
-        } else {
-            arrayOf(
-                0.00f to OsdColor.ScrimBase.copy(alpha = 0f),
-                0.32f to OsdColor.ScrimBase.copy(alpha = 0.50f),
-                0.62f to OsdColor.ScrimBase.copy(alpha = 0.80f),
-                1.00f to OsdColor.ScrimBase.copy(alpha = 0.88f),
-            )
-        }
-        Brush.verticalGradient(colorStops = stops)
+private fun OsdScrims(top: Modifier, bottom: Modifier) {
+    val topScrim = remember {
+        bakedVerticalScrimBitmap(JellybeamTheme.Notte, OSD_TOP_SCRIM_STOPS, heightPx = 128)
     }
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height)
-            .background(brush),
-    )
+    val bottomScrim = remember {
+        bakedVerticalScrimBitmap(JellybeamTheme.Notte, OSD_BOTTOM_SCRIM_STOPS, heightPx = 128)
+    }
+    Canvas(top.fillMaxWidth().height(Osd.TOP_SCRIM_HEIGHT)) {
+        val dst = IntSize(size.width.roundToInt(), size.height.roundToInt())
+        if (dst.width > 0 && dst.height > 0) {
+            drawImage(topScrim, dstSize = dst, filterQuality = FilterQuality.Low)
+        }
+    }
+    Canvas(bottom.fillMaxWidth().height(Osd.BOTTOM_SCRIM_HEIGHT)) {
+        val dst = IntSize(size.width.roundToInt(), size.height.roundToInt())
+        if (dst.width > 0 && dst.height > 0) {
+            drawImage(bottomScrim, dstSize = dst, filterQuality = FilterQuality.Low)
+        }
+    }
 }
 
-/** Title line(s), time+scrubber row, button row -- bottom-anchored at [Osd.BLOCK_BOTTOM] with
- * [Osd.GAP_FULL]/[Osd.GAP_MINIMAL] between them (§2).
- */
 @Composable
 private fun OsdBlock(
     state: PlaybackUiState,
-    directPlayDetail: PlaybackOsdDetail?,
+    seekPreviewMs: Long?,
     visibleButtons: List<ControlButton>,
     focusedButton: ControlButton?,
+    selectPressed: Boolean,
+    buttonRowEdgeNudge: EdgeNudgeState,
     groupHelper: Boolean,
     positionTicks: StateFlow<Long>,
     bufferedPositionTicks: StateFlow<Long>,
     onButtonCentersMeasured: (Map<ControlButton, Float>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val gap = if (state.osdDetail == OsdDetailSetting.FULL) Osd.GAP_FULL else Osd.GAP_MINIMAL
-
     Column(
         modifier = modifier
             .padding(horizontal = Osd.SAFE_INSET)
             .padding(bottom = Osd.BLOCK_BOTTOM),
-        verticalArrangement = Arrangement.spacedBy(gap),
+        verticalArrangement = Arrangement.spacedBy(Osd.BLOCK_GAP),
     ) {
-        OsdTitleLine(state = state, directPlayDetail = directPlayDetail)
         LiveOsdTimeAndScrubber(
             state = state,
+            seekPreviewMs = seekPreviewMs,
             positionTicks = positionTicks,
             bufferedPositionTicks = bufferedPositionTicks,
         )
@@ -1993,17 +2132,18 @@ private fun OsdBlock(
             state = state,
             visibleButtons = visibleButtons,
             focusedButton = focusedButton,
+            selectPressed = selectPressed,
+            edgeNudge = buttonRowEdgeNudge,
             onButtonCentersMeasured = onButtonCentersMeasured,
         )
     }
 }
 
-/** Keeps the 1Hz position/buffer subscriptions scoped to the time row, so the title/Direct Play
- * line/button row don't recompose on every tick.
- */
+/** Keeps position and buffer subscriptions local to the timeline. */
 @Composable
 private fun LiveOsdTimeAndScrubber(
     state: PlaybackUiState,
+    seekPreviewMs: Long?,
     positionTicks: StateFlow<Long>,
     bufferedPositionTicks: StateFlow<Long>,
 ) {
@@ -2014,74 +2154,39 @@ private fun LiveOsdTimeAndScrubber(
         positionTicks = position,
         bufferedTicks = buffered,
         durationTicks = state.durationTicks?.takeIf { it > 0L },
+        seekPreviewMs = seekPreviewMs,
     )
 }
 
-/**
- * docs/12 §4's title line(s) + §5's Direct Play line. Item/series names render verbatim per
- * CLAUDE.md's naming rule. A movie's release year has no source at OSD-render time --
- * [PlaybackOsdDetail] carries no `productionYear`, and the library sheet's full fetch is
- * deliberately deferred until opened -- so the title renders alone, no year segment.
- */
 @Composable
-private fun OsdTitleLine(state: PlaybackUiState, directPlayDetail: PlaybackOsdDetail?, modifier: Modifier = Modifier) {
+private fun OsdTitleLine(state: PlaybackUiState, modifier: Modifier = Modifier) {
     val strings = rememberUiStrings()
     val isEpisode = state.itemType == "Episode"
-    val title = OsdTitleFormat.displayTitle(state.itemName)
-    val seasonEpisode = if (isEpisode) CardFormatting.seasonEpisodeLabel(strings, state.parentIndexNumber, state.indexNumber) else null
-
-    if (state.osdDetail == OsdDetailSetting.FULL) {
-        Column(modifier = modifier) {
-            val kicker = if (isEpisode) {
-                listOfNotNull(state.seriesName?.let(OsdTitleFormat::displayTitle), seasonEpisode)
-                    .joinToString(" · ")
-                    .takeIf { it.isNotBlank() }
-            } else {
-                null
-            }
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (kicker != null) {
-                    BasicText(
-                        text = kicker,
-                        modifier = Modifier.widthIn(max = Osd.TITLE_MAX_WIDTH),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = LocalAccent.current.accentInk, fontSize = 11.sp),
-                    )
-                }
-                // A plain weighted Spacer (not weight() on the kicker text, which would only
-                // shrink-wrap it) is what pushes the Direct Play line flush right in both cases.
-                Spacer(modifier = Modifier.width(12.dp))
-                Spacer(modifier = Modifier.weight(1f))
-                DirectPlayLine(playMethod = state.playMethod, detail = directPlayDetail)
-            }
-            if (kicker != null) Spacer(modifier = Modifier.height(Osd.TITLE_KICKER_GAP))
+    val subtitle = if (isEpisode) {
+        listOfNotNull(
+            state.seriesName?.let(OsdTitleFormat::displayTitle)?.takeIf { it.isNotBlank() },
+            CardFormatting.seasonEpisodeLabel(strings, state.parentIndexNumber, state.indexNumber),
+        ).joinToString(" · ")
+    } else ""
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BasicText(
+            text = OsdTitleFormat.displayTitle(state.itemName),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                fontFamily = JellybeamTheme.Archivo,
+                fontWeight = FontWeight.SemiBold,
+                color = JellybeamTheme.Panna,
+                fontSize = TvDesign.Title,
+            ),
+        )
+        if (subtitle.isNotEmpty()) {
             BasicText(
-                text = title,
-                modifier = Modifier.widthIn(max = Osd.TITLE_MAX_WIDTH),
+                text = subtitle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Medium, color = JellybeamTheme.Panna, fontSize = 20.sp),
+                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Body),
             )
-        }
-    } else {
-        Row(modifier = modifier, verticalAlignment = Alignment.Bottom) {
-            BasicText(
-                text = title,
-                modifier = Modifier.weight(1f, fill = false),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Medium, color = JellybeamTheme.Panna, fontSize = 20.sp),
-            )
-            if (seasonEpisode != null) {
-                Spacer(modifier = Modifier.width(Osd.TITLE_MINIMAL_GAP))
-                BasicText(
-                    text = seasonEpisode,
-                    // docs/12 §0: no color in the OSD band goes darker than Panna2 -- Grigio
-                    // ("muted") is sheet-interior-only.
-                    style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = 11.sp),
-                )
-            }
         }
     }
 }
@@ -2104,75 +2209,70 @@ private fun DirectPlayLine(playMethod: PlayMethodFfi, detail: PlaybackOsdDetail?
         modifier = modifier,
         maxLines = 1,
         softWrap = false,
-        overflow = TextOverflow.Clip,
+        overflow = TextOverflow.Ellipsis,
         style = TextStyle(
-            fontFamily = JellybeamTheme.MartianMono,
-            color = if (transcoding) JellybeamTheme.Ambra else JellybeamTheme.Panna2,
-            fontSize = 11.sp,
+            fontFamily = JellybeamTheme.Archivo,
+            color = if (transcoding) JellybeamTheme.Ambra else JellybeamTheme.Grigio,
+            fontSize = TvDesign.Caption,
+            textAlign = TextAlign.Center,
         ),
     )
 }
 
-/** docs/12 §6: one row -- elapsed, scrubber, remaining/ENDS -- with fixed-width side columns so
- * the bar's edges stay stationary as digits change width. */
+private val OSD_TIME_STYLE = TextStyle(
+    fontFamily = JellybeamTheme.MartianMono,
+    fontWeight = FontWeight.Medium,
+    color = JellybeamTheme.Panna,
+    fontSize = TvDesign.Body,
+)
+
 @Composable
 private fun OsdTimeAndScrubber(
     state: PlaybackUiState,
     positionTicks: Long,
     bufferedTicks: Long,
     durationTicks: Long?,
+    seekPreviewMs: Long?,
     modifier: Modifier = Modifier,
 ) {
     val strings = rememberUiStrings()
     val isFull = state.osdDetail == OsdDetailSetting.FULL
     val positionMs = PlaybackTicks.ticksToMs(positionTicks)
     val durationMs = durationTicks?.let(PlaybackTicks::ticksToMs)
-    // docs/12 §6: chosen per video, not per digit, so the bar never moves during playback.
-    val leftColumn = when {
-        !isFull -> Osd.TIME_COL_MINIMAL
-        PlaybackTimeFormat.showsHours(durationMs) -> Osd.TIME_COL_FULL_LEFT_HOURS
-        else -> Osd.TIME_COL_FULL_LEFT
-    }
-    val rightColumn = if (isFull) Osd.TIME_COL_FULL_RIGHT else Osd.TIME_COL_MINIMAL
+    fun fractionAt(ms: Long): Float =
+        if (durationMs != null && durationMs > 0L) (ms.toDouble() / durationMs).coerceIn(0.0, 1.0).toFloat() else 0f
 
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(modifier = Modifier.width(leftColumn)) {
-            if (isFull && durationMs != null) {
-                BasicText(
-                    text = buildAnnotatedString {
-                        append(PlaybackTimeFormat.format(positionMs))
-                        // docs/12 §0: Panna2 is the OSD band's floor -- Grigio ("muted") is
-                        // sheet-interior-only.
-                        withStyle(SpanStyle(color = JellybeamTheme.Panna2)) { append(" / " + PlaybackTimeFormat.format(durationMs)) }
-                    },
-                    style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna, fontSize = 13.sp),
-                )
-            } else {
-                BasicText(
-                    text = PlaybackTimeFormat.format(positionMs),
-                    style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna, fontSize = 13.sp),
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(Osd.TIME_ROW_GAP))
+    Column(modifier = modifier.fillMaxWidth()) {
         OsdScrubber(
-            playedFraction = if (durationMs != null && durationMs > 0L) (positionMs.toDouble() / durationMs.toDouble()).coerceIn(0.0, 1.0).toFloat() else 0f,
-            bufferedFraction = if (durationMs != null && durationMs > 0L) (PlaybackTicks.ticksToMs(bufferedTicks).toDouble() / durationMs.toDouble()).coerceIn(0.0, 1.0).toFloat() else 0f,
-            isFull = isFull,
+            playedFraction = fractionAt(positionMs),
+            bufferedFraction = fractionAt(PlaybackTicks.ticksToMs(bufferedTicks)),
+            seekFraction = seekPreviewMs?.let(::fractionAt),
             indeterminate = durationMs == null,
             chapterFractions = if (isFull) remember(state.chapters, durationTicks) { Chapters.tickFractions(state.chapters, durationTicks) } else emptyList(),
-            modifier = Modifier.weight(1f),
         )
-        if (durationMs != null) {
-            Spacer(modifier = Modifier.width(Osd.TIME_ROW_GAP))
-            // Min- not fixed-width (deviates from docs/12 §6's 160dp): the
-            // longest readouts need more than 160dp and would wrap. Growth
-            // eats scrubber length rather than shifting the readouts, and is
-            // stable within one title. contentAlignment right-aligns within
-            // the min width -- fillMaxWidth here would starve the weighted
-            // scrubber to zero.
-            Box(modifier = Modifier.widthIn(min = rightColumn), contentAlignment = Alignment.CenterEnd) {
-                if (isFull) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(
+                text = buildAnnotatedString {
+                    append(PlaybackTimeFormat.format(positionMs))
+                    if (isFull && durationMs != null) {
+                        withStyle(SpanStyle(color = JellybeamTheme.Panna2)) { append(" / ${PlaybackTimeFormat.format(durationMs)}") }
+                    }
+                },
+                maxLines = 1,
+                softWrap = false,
+                style = OSD_TIME_STYLE,
+            )
+            if (isFull) {
+                DirectPlayLine(state.playMethod, state.playbackStatsDetail, modifier = Modifier.weight(1f))
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+            if (durationMs != null) {
+                val endsText = if (isFull) {
                     val context = LocalContext.current
                     val ends = remember(positionMs, durationMs, state.playbackRate) {
                         val remainingMs = (durationMs - positionMs).coerceAtLeast(0L)
@@ -2180,84 +2280,77 @@ private fun OsdTimeAndScrubber(
                     }
                     val is24h = remember(context) { DateFormat.is24HourFormat(context) }
                     val endsLabel = EndsClock.formatWallClock(ends, is24h, java.time.ZoneId.systemDefault())
-                    // docs/12 §0: whole right cell is Panna2 -- both readouts are secondary, unlike
-                    // the left column's Panna elapsed digit.
-                    BasicText(
-                        text = "${PlaybackTimeFormat.formatRemaining(positionMs, durationMs)} · ${strings.get(R.string.player_osd_ends, endsLabel).uppercaseUi()}",
-                        maxLines = 1,
-                        softWrap = false,
-                        style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = 13.sp),
-                    )
-                } else {
-                    BasicText(
-                        text = PlaybackTimeFormat.formatRemaining(positionMs, durationMs),
-                        maxLines = 1,
-                        softWrap = false,
-                        style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = 13.sp),
-                    )
-                }
+                    strings.get(R.string.player_osd_ends, endsLabel)
+                } else null
+                BasicText(
+                    text = buildAnnotatedString {
+                        append(PlaybackTimeFormat.formatRemaining(positionMs, durationMs))
+                        if (endsText != null) {
+                            withStyle(SpanStyle(color = JellybeamTheme.Grigio, fontFamily = JellybeamTheme.Archivo, fontSize = TvDesign.Caption)) {
+                                append("   $endsText")
+                            }
+                        }
+                    },
+                    maxLines = 1,
+                    softWrap = false,
+                    style = OSD_TIME_STYLE,
+                )
             }
         }
     }
 }
 
-/**
- * docs/12 §7's scrubber track. The played fill is the only position indicator -- no buffered
- * fill, no thumb. Full also shows chapter ticks; Minimal omits them. Unknown duration renders an
- * empty static groove. [bufferedFraction] is unused -- still threaded down from
- * [PlaybackViewModel.bufferedPositionTicks], but no longer drawn.
- */
+/** The three timeline layers follow the player's duration, buffer frontier and real playhead. */
 @Composable
 private fun OsdScrubber(
     playedFraction: Float,
     bufferedFraction: Float,
-    isFull: Boolean,
+    seekFraction: Float?,
     indeterminate: Boolean,
     chapterFractions: List<Float>,
     modifier: Modifier = Modifier,
 ) {
-    val trackHeight = if (isFull) Osd.TRACK_HEIGHT_FULL else Osd.TRACK_HEIGHT_MINIMAL
-    val grooveColor = JellybeamTheme.Panna.copy(alpha = 0.14f)
-    val tickColor = OsdColor.Surface.copy(alpha = 0.75f)
-    val playedInk = LocalAccent.current.accentInk
-
     Canvas(modifier = modifier.fillMaxWidth().height(Osd.TRACK_CANVAS_HEIGHT)) {
-        val trackHeightPx = trackHeight.toPx()
+        val trackHeightPx = Osd.TRACK_HEIGHT.toPx()
+        val inset = Osd.SEEK_RADIUS.toPx()
+        val trackWidth = size.width - 2f * inset
+        if (trackWidth <= 0f) return@Canvas
         val centerY = size.height / 2f
-        val cornerRadius = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f)
         val trackTop = centerY - trackHeightPx / 2f
-
-        drawRoundRect(color = grooveColor, topLeft = Offset(0f, trackTop), size = Size(size.width, trackHeightPx), cornerRadius = cornerRadius)
-
-        if (indeterminate) return@Canvas
-
-        val playedWidth = size.width * playedFraction
-        if (playedWidth > 0f) {
-            drawRoundRect(color = playedInk, topLeft = Offset(0f, trackTop), size = Size(playedWidth, trackHeightPx), cornerRadius = cornerRadius)
+        fun segment(fraction: Float, color: Color) {
+            val width = trackWidth * fraction
+            if (width > 0f) {
+                drawRoundRect(color, Offset(inset, trackTop), Size(width, trackHeightPx), CornerRadius(minOf(width, trackHeightPx) / 2f))
+            }
         }
 
-        if (isFull) {
-            val tickWidthPx = Osd.CHAPTER_TICK_WIDTH.toPx()
-            chapterFractions.forEach { fraction ->
-                val x = (size.width * fraction).coerceIn(0f, size.width)
-                drawRect(color = tickColor, topLeft = Offset(x - tickWidthPx / 2f, trackTop), size = Size(tickWidthPx, trackHeightPx))
-            }
+        segment(1f, JellybeamTheme.GlassSelected)
+        if (indeterminate) return@Canvas
+        segment(maxOf(playedFraction, bufferedFraction), JellybeamTheme.Panna.copy(alpha = 0.45f))
+        segment(playedFraction, JellybeamTheme.Panna)
+
+        val tickWidth = Osd.CHAPTER_TICK_WIDTH.toPx()
+        chapterFractions.forEach { fraction ->
+            val x = inset + trackWidth * fraction.coerceIn(0f, 1f)
+            drawRect(JellybeamTheme.Notte.copy(alpha = 0.58f), Offset(x - tickWidth / 2f, trackTop), Size(tickWidth, trackHeightPx))
+        }
+        drawCircle(JellybeamTheme.Panna, Osd.PLAYHEAD_RADIUS.toPx(), Offset(inset + trackWidth * playedFraction, centerY))
+        if (seekFraction != null) {
+            val target = Offset(inset + trackWidth * seekFraction, centerY)
+            drawCircle(JellybeamTheme.Notte, inset, target)
+            drawCircle(JellybeamTheme.Panna, inset - 1.5.dp.toPx(), target)
         }
     }
 }
 
-/**
- * docs/12 §8's button row: transport cluster, flexible spacer, secondary cluster -- 44dp invisible
- * touch/focus targets (docs/12 §0; glyph itself is 22dp), [Osd.BUTTON_GAP] within a cluster plus
- * [Osd.BUTTON_BREAK_EXTRA] around the episode-skip buttons.
- * [onButtonCentersMeasured] reports each button's root-space x-center per layout pass, feeding the
- * speed/chapters menu anchor.
- */
+/** The transport and utility groups retain their D-pad order and stable menu anchors. */
 @Composable
 private fun OsdButtonRow(
     state: PlaybackUiState,
     visibleButtons: List<ControlButton>,
     focusedButton: ControlButton?,
+    selectPressed: Boolean,
+    edgeNudge: EdgeNudgeState,
     onButtonCentersMeasured: (Map<ControlButton, Float>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2280,7 +2373,7 @@ private fun OsdButtonRow(
         }
     }
 
-    Box(modifier = modifier.fillMaxWidth().height(Osd.BUTTON_TARGET)) {
+    Box(modifier = modifier.fillMaxWidth().height(Osd.BUTTON_TARGET).tvEdgeNudge(edgeNudge)) {
         Row(modifier = Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
             transport.forEachIndexed { i, button ->
                 if (i > 0) {
@@ -2292,6 +2385,7 @@ private fun OsdButtonRow(
                     button = button,
                     state = state,
                     focused = button == focusedButton,
+                    externalPressed = selectPressed && button == focusedButton,
                     onCenterMeasured = { report(button, it) },
                 )
             }
@@ -2303,6 +2397,7 @@ private fun OsdButtonRow(
                     button = button,
                     state = state,
                     focused = button == focusedButton,
+                    externalPressed = selectPressed && button == focusedButton,
                     onCenterMeasured = { report(button, it) },
                 )
             }
@@ -2310,44 +2405,72 @@ private fun OsdButtonRow(
     }
 }
 
-/**
- * One docs/12 §8 button (docs/12 §0: flat -- no circle/fill/ring/shadow). Rest is a
- * plain [JellybeamTheme.Panna] glyph; focused retints it the
- * accent ink. The 44dp [Box] only serves as the invisible
- * touch/focus target and [onCenterMeasured] anchor.
- */
 @Composable
 private fun OsdControlButton(
     button: ControlButton,
     state: PlaybackUiState,
     focused: Boolean,
+    externalPressed: Boolean = false,
     onCenterMeasured: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = LocalAccent.current
-    val tint = if (focused) accent.accentInk else JellybeamTheme.Panna
+    var pressed by remember { mutableStateOf(false) }
+    if (!focused && pressed) pressed = false
+
+    val tint = if (focused) JellybeamTheme.Notte else JellybeamTheme.Panna
+    val label = stringResource(when (button) {
+        ControlButton.PREV_EPISODE -> R.string.transport_previous
+        ControlButton.SKIP_BACK -> R.string.settings_skip_back
+        ControlButton.PLAY_PAUSE -> if (state.isPlaying) R.string.transport_pause else R.string.transport_play
+        ControlButton.SKIP_FORWARD -> R.string.settings_skip_forward
+        ControlButton.NEXT_EPISODE -> R.string.transport_next
+        ControlButton.SPEED -> R.string.transport_speed
+        ControlButton.TRACKS -> R.string.transport_tracks
+        ControlButton.CHAPTERS -> R.string.transport_chapters
+        ControlButton.LIBRARY_INFO -> R.string.transport_info
+        ControlButton.STATS -> R.string.transport_stats
+    })
 
     // docs/12 §8/§9: stays in the row so layout and focus order hold; dimmed while it can't seek.
     val dimmed = SeekGuard.skipButtonsDimmed(state.seekability) && (button == ControlButton.SKIP_BACK || button == ControlButton.SKIP_FORWARD)
 
+    val open = when (button) {
+        ControlButton.SPEED -> state.speedMenuOpen
+        ControlButton.TRACKS -> state.trackPicker != null
+        ControlButton.CHAPTERS -> state.chaptersMenuOpen
+        ControlButton.LIBRARY_INFO -> state.libraryInfoOverlay != null
+        ControlButton.STATS -> state.statsSheetLive != null
+        else -> false
+    }
+    val fill = when {
+        focused -> JellybeamTheme.Panna
+        open || button == ControlButton.PLAY_PAUSE -> JellybeamTheme.GlassSelected
+        else -> JellybeamTheme.GlassSurface
+    }
     Box(
         modifier = modifier
             .size(Osd.BUTTON_TARGET)
-            .graphicsLayer { alpha = if (dimmed) Osd.DISABLED_ALPHA else 1f }
-            .onGloballyPositioned { coords -> onCenterMeasured(coords.positionInRoot().x + coords.size.width / 2f) },
+            .semantics { contentDescription = label }
+            .onGloballyPositioned { coords -> onCenterMeasured(coords.positionInRoot().x + coords.size.width / 2f) }
+            .tvPressTracker(onPressedChange = { pressed = it })
+            .tvControlLift(focused, CircleShape, pressed = pressed || externalPressed)
+            .background(fill, CircleShape)
+            .then(if (focused) Modifier else Modifier.border(1.dp, JellybeamTheme.GlassBorder, CircleShape)),
         contentAlignment = Alignment.Center,
     ) {
-        when (button) {
-            ControlButton.PREV_EPISODE -> EpisodeGlyph(forward = false, tint = tint)
-            ControlButton.SKIP_BACK -> SeekGlyph(seconds = state.skipBackMs / 1000L, back = true, tint = tint)
-            ControlButton.PLAY_PAUSE -> TransportIcon(glyph = if (state.isPlaying) TransportGlyph.PAUSE else TransportGlyph.PLAY, tint = tint, size = Osd.BUTTON_GLYPH)
-            ControlButton.SKIP_FORWARD -> SeekGlyph(seconds = state.skipForwardMs / 1000L, back = false, tint = tint)
-            ControlButton.NEXT_EPISODE -> EpisodeGlyph(forward = true, tint = tint)
-            ControlButton.SPEED -> SpeedButtonLabel(rate = state.playbackRate, focusedTint = tint)
-            ControlButton.TRACKS -> SimpleGlyphIcon(glyph = SimpleGlyph.TRACKS, tint = tint)
-            ControlButton.CHAPTERS -> SimpleGlyphIcon(glyph = SimpleGlyph.CHAPTERS, tint = tint)
-            ControlButton.LIBRARY_INFO -> SimpleGlyphIcon(glyph = SimpleGlyph.LIBRARY_INFO, tint = tint)
-            ControlButton.STATS -> SimpleGlyphIcon(glyph = SimpleGlyph.STATS, tint = tint)
+        Box(modifier = Modifier.then(if (dimmed) Modifier.graphicsLayer { alpha = Osd.DISABLED_ALPHA } else Modifier)) {
+            when (button) {
+                ControlButton.PREV_EPISODE -> EpisodeGlyph(forward = false, tint = tint)
+                ControlButton.SKIP_BACK -> SeekGlyph(seconds = state.skipBackMs / 1000L, back = true, tint = tint)
+                ControlButton.PLAY_PAUSE -> TransportIcon(glyph = if (state.isPlaying) TransportGlyph.PAUSE else TransportGlyph.PLAY, tint = tint, size = Osd.BUTTON_GLYPH)
+                ControlButton.SKIP_FORWARD -> SeekGlyph(seconds = state.skipForwardMs / 1000L, back = false, tint = tint)
+                ControlButton.NEXT_EPISODE -> EpisodeGlyph(forward = true, tint = tint)
+                ControlButton.SPEED -> SpeedButtonLabel(rate = state.playbackRate, focused = focused, focusedTint = tint)
+                ControlButton.TRACKS -> SimpleGlyphIcon(glyph = SimpleGlyph.TRACKS, tint = tint)
+                ControlButton.CHAPTERS -> SimpleGlyphIcon(glyph = SimpleGlyph.CHAPTERS, tint = tint)
+                ControlButton.LIBRARY_INFO -> SimpleGlyphIcon(glyph = SimpleGlyph.LIBRARY_INFO, tint = tint)
+                ControlButton.STATS -> SimpleGlyphIcon(glyph = SimpleGlyph.STATS, tint = tint)
+            }
         }
         if (button == ControlButton.TRACKS && state.nonDefaultTrackActive) {
             // Hug the 22dp glyph's corner, not the 44dp target's -- the glyph is inset
@@ -2358,7 +2481,7 @@ private fun OsdControlButton(
                     .offset(x = (-7).dp, y = 7.dp)
                     .size(Osd.ACTIVE_DOT)
                     .clip(CircleShape)
-                    .background(accent.accentInk),
+                    .background(tint),
             )
         }
     }
@@ -2366,58 +2489,46 @@ private fun OsdControlButton(
 
 // -- Shared sheet container (docs/12 §17) ----------------------------------
 
-/**
- * docs/12 §17's shared sheet container. Right-anchored, top 0, fixed width, height = content up
- * to [Osd.SHEET_MAX_Y] with internal scroll past that. No blur, border, radius or shadow -- a
- * scrim, not a card, with a soft left edge fade over [Osd.SHEET_LEFT_FADE_WIDTH].
- */
+/** The info and stats sheets share the same glass as the track, speed and chapter menus. */
 @Composable
 private fun OsdSheetContainer(
     kicker: String,
     scrollState: ScrollState,
+    width: Dp,
+    maxHeight: Dp,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val background = remember {
-        val leftFadeFraction = (Osd.SHEET_LEFT_FADE_WIDTH.value / Osd.SHEET_WIDTH.value).coerceIn(0f, 1f)
-        Brush.horizontalGradient(
-            colorStops = arrayOf(
-                0.00f to OsdColor.ScrimBase.copy(alpha = 0f),
-                leftFadeFraction to OsdColor.ScrimBase.copy(alpha = 0.92f),
-                1.00f to OsdColor.ScrimBase.copy(alpha = 0.92f),
-            ),
-        )
-    }
-    Box(
+    Column(
         modifier = modifier
-            .width(Osd.SHEET_WIDTH)
-            .heightIn(max = Osd.SHEET_MAX_Y)
-            .background(background)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithCache {
-                val fadeStart = ((size.height - Osd.SHEET_FADE_HEIGHT.toPx()) / size.height).coerceIn(0f, 1f)
-                val fadeBrush = Brush.verticalGradient(colorStops = arrayOf(fadeStart to Color.Black, 1f to Color.Transparent))
-                onDrawWithContent {
-                    drawContent()
-                    drawRect(brush = fadeBrush, blendMode = BlendMode.DstIn)
-                }
-            }
+            .width(width)
+            .heightIn(max = maxHeight)
+            .playerGlassPlate()
             .verticalScroll(scrollState)
-            .padding(top = Osd.SHEET_PAD_TOP, end = Osd.SHEET_PAD_END, bottom = Osd.SHEET_PAD_BOTTOM, start = Osd.SHEET_PAD_START),
+            .padding(Osd.SHEET_PADDING),
     ) {
-        Column {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                // docs/12 §17: sheet kickers are muted, not accent -- the library rating figure is
-                // the sheet's one accent.
-                BasicText(text = kicker, style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Grigio, fontSize = 11.sp))
-                BasicText(text = stringResource(R.string.player_sheet_back_to_close).uppercaseUi(), style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Grigio, fontSize = 10.sp))
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            // docs/12 §17: divider at 6% alpha, exactly one per sheet.
-            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(JellybeamTheme.Panna.copy(alpha = 0.06f)))
-            Spacer(modifier = Modifier.height(16.dp))
-            content()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText(
+                text = kicker,
+                modifier = Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = TvDesign.Section, fontWeight = FontWeight.SemiBold),
+            )
+            BasicText(
+                text = stringResource(R.string.player_sheet_back_to_close),
+                modifier = Modifier.weight(1f, fill = false),
+                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption, textAlign = TextAlign.End),
+            )
         }
+        Spacer(modifier = Modifier.height(12.dp))
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(JellybeamTheme.GlassBorder))
+        Spacer(modifier = Modifier.height(16.dp))
+        content()
     }
 }
 
@@ -2450,14 +2561,15 @@ private fun StatsSpansText(
     BasicText(text = annotated, modifier = modifier, style = style, maxLines = maxLines, overflow = overflow)
 }
 
-/** docs/12 §17's grid row: label col 75dp, gap 11dp, mono 11sp muted / mono 12sp cream. */
+/** Technical values remain monospaced; labels may wrap on narrower TVs. */
 @Composable
 private fun StatsGridRow(label: String, value: String, labelWidth: Dp, modifier: Modifier = Modifier) {
     Row(modifier = modifier.fillMaxWidth()) {
         BasicText(
             text = label,
             modifier = Modifier.width(labelWidth),
-            maxLines = 1,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             style = STATS_LABEL_STYLE,
         )
         Spacer(modifier = Modifier.width(11.dp))
@@ -2467,14 +2579,14 @@ private fun StatsGridRow(label: String, value: String, labelWidth: Dp, modifier:
             modifier = Modifier.weight(1f),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna, fontSize = 12.sp),
+            style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna, fontSize = TvDesign.Caption),
         )
     }
 }
 
-private val STATS_LABEL_STYLE = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Grigio, fontSize = 11.sp)
+private val STATS_LABEL_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption)
 
-/** The stats label column fits its widest label so a translated label never wraps (docs/27 §4). */
+/** Prefer the widest translated label when space allows. */
 @Composable
 private fun statsLabelWidth(labels: List<String>): Dp {
     val measurer = rememberTextMeasurer()
@@ -2494,7 +2606,7 @@ private fun LibrarySheetBody(content: LibrarySheetContent, modifier: Modifier = 
             // ellipsized.
             StatsSpansText(
                 spans = content.metaSegments,
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 15.sp),
+                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Body),
                 maxLines = 2,
                 overflow = TextOverflow.Clip,
             )
@@ -2505,7 +2617,7 @@ private fun LibrarySheetBody(content: LibrarySheetContent, modifier: Modifier = 
                 text = it,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 15.sp, lineHeight = 21.75.sp),
+                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = TvDesign.Body, lineHeight = 22.sp),
             )
             Spacer(modifier = Modifier.height(16.dp))
         }
@@ -2514,12 +2626,12 @@ private fun LibrarySheetBody(content: LibrarySheetContent, modifier: Modifier = 
                 BasicText(
                     text = field.label,
                     modifier = Modifier.width(95.dp),
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 13.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption),
                 )
                 BasicText(
                     text = field.value,
                     modifier = Modifier.weight(1f),
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 14.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = TvDesign.Body),
                 )
             }
         }
@@ -2543,13 +2655,14 @@ private fun OsdAnchoredMenu(
     val density = LocalDensity.current
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val screenWidthPx = with(density) { maxWidth.toPx() }
-        val menuWidthPx = with(density) { width.toPx() }
+        val fittedWidth = width.coerceAtMost((maxWidth - Osd.SAFE_INSET * 2).coerceAtLeast(0.dp))
+        val menuWidthPx = with(density) { fittedWidth.toPx() }
         val insetPx = with(density) { Osd.SAFE_INSET.toPx() }
         val rawX = anchorXPx - menuWidthPx / 2f
         val x = rawX.coerceIn(insetPx, (screenWidthPx - insetPx - menuWidthPx).coerceAtLeast(insetPx))
         val menuBottomY = constraints.maxHeight - bottomPx - with(density) { MENU_GAP.toPx() }
         // Capped to the space above the OSD and scrolled inside, so a long list stays on screen.
-        val maxMenuHeight = with(density) { (menuBottomY - insetPx).coerceAtLeast(0f).toDp() }
+        val maxMenuHeight = with(density) { (menuBottomY - TvDesign.SafeVertical.toPx()).coerceAtLeast(0f).toDp() }
         Column(
             modifier = Modifier
                 // Placed from its own measured height in the same pass, so it never draws a frame
@@ -2560,25 +2673,29 @@ private fun OsdAnchoredMenu(
                         placeable.place(x.roundToInt(), (menuBottomY - placeable.height).roundToInt())
                     }
                 }
-                .width(width)
+                .width(fittedWidth)
                 .heightIn(max = maxMenuHeight)
-                .osdMenuSurface()
+                .playerGlassPlate()
                 .verticalScroll(rememberScrollState())
-                .padding(vertical = Osd.MENU_V_PADDING),
+                .padding(Osd.MENU_PADDING),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
             content = content,
         )
     }
 }
 
 /** Gap between an anchored menu's bottom edge and the top of the OSD block. */
-private val MENU_GAP = 8.dp
+private val MENU_GAP = 12.dp
 
-/** docs/12 §12's menu surface, shared by the speed, chapters and track menus. Clips so a first or
- * last row's focused fill stays inside the rounded corners. */
-private fun Modifier.osdMenuSurface(): Modifier =
-    background(OsdColor.Surface.copy(alpha = 0.92f), RoundedCornerShape(Osd.MENU_RADIUS))
-        .border(1.dp, JellybeamTheme.Panna.copy(alpha = 0.12f), RoundedCornerShape(Osd.MENU_RADIUS))
-        .clip(RoundedCornerShape(Osd.MENU_RADIUS))
+private fun Modifier.osdMenuRowSurface(focused: Boolean, selected: Boolean): Modifier =
+    background(
+        when {
+            focused -> JellybeamTheme.Panna
+            selected -> JellybeamTheme.GlassSelected
+            else -> Color.Transparent
+        },
+        RoundedCornerShape(TvDesign.ControlRadius),
+    )
 
 /**
  * [OsdMenuRow]'s leading-gutter marker (docs/15-focus-and-selection.md
@@ -2594,30 +2711,24 @@ private val OSD_MENU_ROW_LEADING_WIDTH = 20.dp
 
 private const val OSD_MENU_ROW_SUBTITLE_MAX_LINES = 2
 
-/** One row shared by both menus (docs/12 §12): mono 14sp label, optional mono 10sp trailing
- * marker, focused = accent fill + on-accent label. */
+/** Focus inverts the row; the check or dot marks the active choice independently. */
 @Composable
 private fun OsdMenuRow(
     label: String,
     focused: Boolean,
     modifier: Modifier = Modifier,
     trailing: String? = null,
-    trailingMuted: Boolean = false,
     leading: OsdRowLeading = OsdRowLeading.NONE,
     /** A second line under [label], wrapped to [OSD_MENU_ROW_SUBTITLE_MAX_LINES]. */
     subtitle: String? = null,
 ) {
-    val accent = LocalAccent.current
-    val labelColor = if (focused) accent.onAccent else JellybeamTheme.Panna
-    val trailingColor = if (focused) accent.onAccent else if (trailingMuted) JellybeamTheme.Grigio else accent.accentInk
-    // Same contrast swap as [trailingColor] -- a focused row's solid fill would swallow an
-    // accent marker.
-    val leadingColor = if (focused) accent.onAccent else accent.accentInk
+    val labelColor = if (focused) JellybeamTheme.Notte else JellybeamTheme.Panna
+    val secondaryColor = if (focused) JellybeamTheme.Notte else JellybeamTheme.Panna2
     Column(
         modifier = modifier
             .revealWhenFocused(focused)
             .fillMaxWidth()
-            .background(if (focused) accent.accent else Color.Transparent)
+            .osdMenuRowSurface(focused, selected = leading != OsdRowLeading.NONE)
             .padding(horizontal = 13.dp, vertical = 8.dp),
     ) {
         Row(
@@ -2630,10 +2741,10 @@ private fun OsdMenuRow(
                     when (leading) {
                         OsdRowLeading.CHECK -> BasicText(
                             text = "✓",
-                            style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = leadingColor, fontSize = 14.sp),
+                            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = labelColor, fontSize = TvDesign.Body),
                         )
                         OsdRowLeading.CURRENT_DOT -> Box(
-                            modifier = Modifier.size(6.dp).background(leadingColor, CircleShape),
+                            modifier = Modifier.size(6.dp).background(labelColor, CircleShape),
                         )
                         OsdRowLeading.NONE -> Unit
                     }
@@ -2643,12 +2754,12 @@ private fun OsdMenuRow(
                     modifier = Modifier.weight(1f, fill = false),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = labelColor, fontSize = 14.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = labelColor, fontSize = TvDesign.Body),
                 )
             }
             trailing?.let {
                 Spacer(modifier = Modifier.width(8.dp))
-                BasicText(text = it, style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = trailingColor, fontSize = 10.sp))
+                BasicText(text = it, style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = secondaryColor, fontSize = TvDesign.Caption))
             }
         }
         subtitle?.let {
@@ -2657,7 +2768,7 @@ private fun OsdMenuRow(
                 modifier = Modifier.padding(start = OSD_MENU_ROW_LEADING_WIDTH, top = 2.dp),
                 maxLines = OSD_MENU_ROW_SUBTITLE_MAX_LINES,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = if (focused) accent.onAccent else JellybeamTheme.Grigio, fontSize = 12.sp),
+                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = secondaryColor, fontSize = TvDesign.Caption),
             )
         }
     }
@@ -2724,8 +2835,6 @@ private fun GlideSurface(
         surface.chapterIndex?.let { state.chapters.getOrNull(it)?.name }
     }
     val targetFraction = fractions?.target ?: 0f
-    val playedInk = LocalAccent.current.accentInk
-
     Box(modifier = modifier.fillMaxWidth()) {
         if (fractions != null) {
             Canvas(
@@ -2736,13 +2845,13 @@ private fun GlideSurface(
                     .padding(bottom = controlZoneHeight(state.osdDetail))
                     .height(Osd.TRACK_CANVAS_HEIGHT),
             ) {
-                val trackHeightPx = Osd.TRACK_HEIGHT_FULL.toPx()
+                val trackHeightPx = Osd.TRACK_HEIGHT.toPx()
                 val centerY = size.height / 2f
                 val cornerRadius = CornerRadius(trackHeightPx / 2f, trackHeightPx / 2f)
                 val trackTop = centerY - trackHeightPx / 2f
 
                 drawRoundRect(
-                    color = JellybeamTheme.Panna.copy(alpha = 0.14f),
+                    color = JellybeamTheme.GlassSelected,
                     topLeft = Offset(0f, trackTop),
                     size = Size(size.width, trackHeightPx),
                     cornerRadius = cornerRadius,
@@ -2751,7 +2860,7 @@ private fun GlideSurface(
                 val playedWidth = size.width * fractions.played
                 if (playedWidth > 0f) {
                     drawRoundRect(
-                        color = playedInk,
+                        color = JellybeamTheme.Panna,
                         topLeft = Offset(0f, trackTop),
                         size = Size(playedWidth, trackHeightPx),
                         cornerRadius = cornerRadius,
@@ -2772,7 +2881,7 @@ private fun GlideSurface(
                 chapterFractions.forEach { fraction ->
                     val x = (size.width * fraction).coerceIn(0f, size.width)
                     drawRect(
-                        color = OsdColor.Surface.copy(alpha = 0.75f),
+                        color = JellybeamTheme.Notte.copy(alpha = 0.58f),
                         topLeft = Offset(x - tickWidthPx / 2f, trackTop),
                         size = Size(tickWidthPx, trackHeightPx),
                     )
@@ -2836,9 +2945,6 @@ private fun GlideSurface(
 // -- Trickplay scrub-preview panel (docs/12 §9 no-tile override) --
 
 private val TRICKPLAY_PREVIEW_BORDER = 2.dp
-private val TRICKPLAY_PREVIEW_RADIUS = 6.dp
-private val TRICKPLAY_CHIP_RADIUS = 4.dp
-
 /**
  * Shared by the on-screen seek preview (docs/12 §11) and the glide surface's tile+chip (§9).
  * `tile`/`meta` null renders the chip alone; `chip` null keeps the plain time-only line, non-null
@@ -2864,44 +2970,47 @@ private fun TrickplaySeekPreviewPanel(
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier
                     .size(widthDp, heightDp)
-                    .border(TRICKPLAY_PREVIEW_BORDER, JellybeamTheme.Panna, RoundedCornerShape(TRICKPLAY_PREVIEW_RADIUS)),
+                    .clip(RoundedCornerShape(TvDesign.CardRadius))
+                    .border(TRICKPLAY_PREVIEW_BORDER, JellybeamTheme.Panna, RoundedCornerShape(TvDesign.CardRadius)),
             )
             Spacer(modifier = Modifier.height(6.dp))
         }
         Column(
             modifier = Modifier
-                .background(JellybeamTheme.Notte.copy(alpha = 0xcc / 255f), RoundedCornerShape(TRICKPLAY_CHIP_RADIUS))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .playerGlassPlate(TvDesign.ControlRadius)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (chip != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BasicText(
                         text = chip.time,
-                        style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna, fontSize = 11.sp),
+                        style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna, fontSize = TvDesign.Caption),
                     )
                     BasicText(
                         text = " · ${chip.delta}",
-                        style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = 11.sp),
+                        style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption),
                     )
                     chip.speed?.let { speed ->
                         Spacer(modifier = Modifier.width(12.dp))
                         BasicText(
                             text = speed,
-                            style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = 11.sp),
+                            style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption),
                         )
                     }
                 }
             } else {
                 BasicText(
                     text = PlaybackTimeFormat.format(targetPositionMs),
-                    style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna, fontSize = 11.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna, fontSize = TvDesign.Caption),
                 )
             }
             chapterName?.let {
                 BasicText(
                     text = it,
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 11.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption),
                 )
             }
         }
@@ -2910,11 +3019,11 @@ private fun TrickplaySeekPreviewPanel(
 
 // -- Next-up / still-watching cards (docs/12 §13, design 1c: no container) -----
 
-private val END_OF_EPISODE_CARD_WIDTH = 360.dp
+private val END_OF_EPISODE_CARD_WIDTH = 380.dp
 private val END_OF_EPISODE_THUMB_WIDTH = 128.dp
 private val END_OF_EPISODE_THUMB_HEIGHT = 72.dp
-private val END_OF_EPISODE_THUMB_RADIUS = 2.dp
-private val END_OF_EPISODE_RULE_HEIGHT = 2.dp
+private val END_OF_EPISODE_THUMB_RADIUS = TvDesign.CardRadius
+private val END_OF_EPISODE_RULE_HEIGHT = 3.dp
 private val END_OF_EPISODE_SCRIM_WIDTH = 550.dp
 private val END_OF_EPISODE_SCRIM_HEIGHT = 310.dp
 private val END_OF_EPISODE_SCRIM_EDGE_FADE = 64.dp
@@ -3012,12 +3121,13 @@ private fun EndOfEpisodeScrim(modifier: Modifier = Modifier) {
  */
 @Composable
 private fun EndOfEpisodeCountdownRule(remainingFraction: State<Float>?, modifier: Modifier = Modifier) {
-    val track = JellybeamTheme.Panna.copy(alpha = 0.16f)
-    val fill = LocalAccent.current.accentInk
+    val track = JellybeamTheme.GlassSelected
+    val fill = JellybeamTheme.Panna
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(END_OF_EPISODE_RULE_HEIGHT)
+            .clip(CircleShape)
             .drawBehind {
                 drawRect(color = track)
                 val fraction = remainingFraction?.value ?: return@drawBehind
@@ -3029,10 +3139,9 @@ private fun EndOfEpisodeCountdownRule(remainingFraction: State<Float>?, modifier
 }
 
 /**
- * Shared geometry for the next-up and still-watching cards (design 1c: no container, no
- * background/border/radius/shadow) -- only [eyebrow]/[title]/[detail]/[backLabel]/[actionLabel]/
- * [remainingFraction]/[numeral] differ between them. Nothing here is focusable; both cards handle
- * Select/Back at the OSD key-handler level.
+ * Shared geometry for the next-up and still-watching cards -- only [eyebrow]/[title]/[detail]/
+ * [backLabel]/[actionLabel]/[remainingFraction]/[numeral] differ between them. Nothing here is
+ * focusable; both cards handle Select/Back at the OSD key-handler level.
  */
 @Composable
 private fun EndOfEpisodeCard(
@@ -3052,7 +3161,17 @@ private fun EndOfEpisodeCard(
     val thumbImageWidth = remember(density) {
         CardFormatting.bucketedImageWidth(with(density) { END_OF_EPISODE_THUMB_WIDTH.roundToPx() })
     }
-    Column(modifier = modifier.width(END_OF_EPISODE_CARD_WIDTH)) {
+    val imageUrl = remember(thumbImageWidth, accountEpoch) {
+        { itemId: String, kind: uniffi.jellybeam_core.ImageKind, tag: String ->
+            AppGraph.gateway.imageUrl(itemId, kind, tag, thumbImageWidth, accountEpoch)
+        }
+    }
+    Column(
+        modifier = modifier
+            .width(END_OF_EPISODE_CARD_WIDTH)
+            .playerGlassPlate(TvDesign.CardRadius)
+            .padding(14.dp),
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
             Box(
                 modifier = Modifier
@@ -3061,7 +3180,7 @@ private fun EndOfEpisodeCard(
             ) {
                 CardArtImage(
                     source = artSource,
-                    imageUrl = { itemId, kind, tag -> AppGraph.gateway.imageUrl(itemId, kind, tag, thumbImageWidth, accountEpoch) },
+                    imageUrl = imageUrl,
                     itemName = card.name,
                     contentAlpha = 1f,
                     blurhash = card.blurhash,
@@ -3069,24 +3188,26 @@ private fun EndOfEpisodeCard(
                     aspect = WIDE_ART_ASPECT,
                 )
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 BasicText(
                     text = eyebrow,
                     style = TextStyle(
                         fontFamily = JellybeamTheme.MartianMono,
                         color = JellybeamTheme.Grigio,
-                        fontSize = 12.sp,
+                        fontSize = TvDesign.Caption,
                         letterSpacing = (-0.02).em,
                     ),
                 )
                 BasicText(
                     text = title,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
                         fontFamily = JellybeamTheme.Archivo,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         color = JellybeamTheme.Panna,
-                        fontSize = 15.sp,
-                        lineHeight = 17.4.sp,
+                        fontSize = TvDesign.Body,
+                        lineHeight = 20.sp,
                     ),
                 )
                 detail?.let {
@@ -3094,39 +3215,39 @@ private fun EndOfEpisodeCard(
                         text = it,
                         style = TextStyle(
                             fontFamily = JellybeamTheme.MartianMono,
-                            color = JellybeamTheme.Grigio,
-                            fontSize = 11.sp,
+                            color = JellybeamTheme.Panna2,
+                            fontSize = TvDesign.Caption,
                             letterSpacing = (-0.02).em,
                         ),
                     )
                 }
             }
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         EndOfEpisodeCountdownRule(remainingFraction = remainingFraction)
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             BasicText(
                 text = backLabel,
                 modifier = Modifier.alignByBaseline(),
-                style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Grigio, fontSize = 11.sp),
+                style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption),
             )
-            Row(modifier = Modifier.alignByBaseline(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.alignByBaseline(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BasicText(
                     text = stringResource(R.string.card_select),
                     modifier = Modifier.alignByBaseline(),
-                    style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Grigio, fontSize = 12.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption),
                 )
                 BasicText(
                     text = actionLabel,
                     modifier = Modifier.alignByBaseline(),
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = LocalAccent.current.accentInk, fontSize = 14.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = TvDesign.Body),
                 )
                 numeral?.let {
                     BasicText(
                         text = stringResource(R.string.card_countdown_in, it),
                         modifier = Modifier.alignByBaseline(),
-                        style = TextStyle(fontFamily = JellybeamTheme.MartianMono, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = 14.sp),
+                        style = TextStyle(fontFamily = JellybeamTheme.MartianMono, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = TvDesign.Body),
                     )
                 }
             }
@@ -3289,9 +3410,8 @@ private fun TrackPickerSectionHeader(text: String) {
         style = TextStyle(
             fontFamily = JellybeamTheme.Archivo,
             fontWeight = FontWeight.SemiBold,
-            color = JellybeamTheme.Grigio,
-            fontSize = 13.sp,
-            letterSpacing = 1.sp,
+            color = JellybeamTheme.Panna2,
+            fontSize = TvDesign.Caption,
         ),
     )
 }
@@ -3320,22 +3440,21 @@ private val TRACK_SECTION_HEAD_REVEAL = 48.dp
 
 @Composable
 private fun TrackChoiceRow(choice: TrackPickerRow, isFocused: Boolean, modifier: Modifier = Modifier, revealAbove: Dp = 0.dp) {
-    // Same focus treatment as [OsdMenuRow]: accent fill, on-accent text and markers.
-    val accent = LocalAccent.current
-    val textColor = if (isFocused) accent.onAccent else JellybeamTheme.Panna
+    val textColor = if (isFocused) JellybeamTheme.Notte else JellybeamTheme.Panna
+    val metaColor = if (isFocused) JellybeamTheme.Notte else JellybeamTheme.Panna2
     Row(
         modifier = modifier
             .revealWhenFocused(isFocused, revealAbove)
             .fillMaxWidth()
-            .background(if (isFocused) accent.accent else Color.Transparent)
+            .osdMenuRowSurface(isFocused, choice.selected)
             .padding(horizontal = TRACK_ROW_H_PADDING, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(modifier = Modifier.width(20.dp)) {
+        Box(modifier = Modifier.width(OSD_MENU_ROW_LEADING_WIDTH)) {
             if (choice.selected) {
                 BasicText(
                     text = "✓",
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = textColor, fontSize = 14.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = textColor, fontSize = TvDesign.Body),
                 )
             }
         }
@@ -3344,12 +3463,15 @@ private fun TrackChoiceRow(choice: TrackPickerRow, isFocused: Boolean, modifier:
             modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = textColor, fontSize = 16.sp),
+            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = textColor, fontSize = TvDesign.Body),
         )
         choice.meta?.let {
             BasicText(
                 text = it,
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = if (isFocused) accent.onAccent else JellybeamTheme.Grigio, fontSize = 11.sp),
+                modifier = Modifier.padding(start = 8.dp).widthIn(max = 100.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = metaColor, fontSize = TvDesign.Caption),
             )
         }
     }
@@ -3368,21 +3490,18 @@ private fun PlaybackUiState.skipPillVisible(segment: MediaSegment?): Boolean =
 /** docs/28 §1: the waiting pill shows while the group waits, under no player menu, in the skip pill's place. */
 private fun PlaybackUiState.leavePillVisible(group: GroupOsd?): Boolean = group?.waiting == true && !playerMenuOpen
 
-private val SKIP_PILL_RADIUS = 6.dp
-private val SKIP_UNDO_TOAST_RADIUS = 8.dp
+private val SKIP_PILL_METRICS = PillMetrics(40.dp, 16.dp, 8.dp, 0.dp, TvDesign.Body)
 
 @Composable
 private fun SkipPill(label: String, focused: Boolean, modifier: Modifier = Modifier) {
-    BasicText(
-        text = label,
-        modifier = modifier
-            .background(JellybeamTheme.SurfaceRaised.copy(alpha = 0xee / 255f), RoundedCornerShape(SKIP_PILL_RADIUS))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        style = TextStyle(
-            fontFamily = JellybeamTheme.Archivo,
-            color = if (focused) LocalAccent.current.accentInk else JellybeamTheme.Panna,
-            fontSize = 14.sp,
+    Pill(
+        label = label,
+        modifier = modifier.then(
+            if (focused) Modifier else Modifier.background(JellybeamTheme.Notte.copy(alpha = 0.88f), PILL_SHAPE),
         ),
+        focused = focused,
+        metrics = SKIP_PILL_METRICS,
+        primary = true,
     )
 }
 
@@ -3391,7 +3510,7 @@ private fun SkipUndoToast(label: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .padding(top = 24.dp)
-            .background(JellybeamTheme.SurfacePanel, RoundedCornerShape(SKIP_UNDO_TOAST_RADIUS))
+            .playerGlassPlate()
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         BasicText(
@@ -3406,7 +3525,7 @@ private fun NoticeToast(@androidx.annotation.StringRes text: Int, modifier: Modi
     Box(
         modifier = modifier
             .padding(top = 24.dp)
-            .background(JellybeamTheme.SurfacePanel, RoundedCornerShape(SKIP_UNDO_TOAST_RADIUS))
+            .playerGlassPlate()
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         BasicText(
@@ -3421,7 +3540,7 @@ private const val DELAY_ARROW_FLASH_MS = 150L
 /** The arrow a Left / Right press lights; [atMs] tells one press from the next. */
 private data class DelayFlash(val right: Boolean, val atMs: Long)
 
-private val DELAY_SCRIM = Color(0xFF070605)
+private val DELAY_SCRIM = Color.Black
 
 /** docs/12 §16: the strip's top-edge fade. */
 private val DELAY_SCRIM_BRUSH = Brush.verticalGradient(
@@ -3432,17 +3551,16 @@ private val DELAY_SCRIM_BRUSH = Brush.verticalGradient(
 
 /** docs/12 §16: a soft dark halo so the strip's text, and the group readout's, reads over bright video. */
 internal val DELAY_TEXT_SHADOW = Shadow(color = Color.Black.copy(alpha = 0.85f), offset = Offset.Zero, blurRadius = 6f)
-private val DELAY_STRIP_HEIGHT = 96.dp
-private val DELAY_SIDE_COLUMN = 150.dp
-private val DELAY_RULER_WIDTH = 320.dp
-private val DELAY_RULER_TOP = 60.dp
-private val DELAY_MARKER_HEIGHT = 9.dp
-private val DELAY_RULER_LABEL_WIDTH = 32.dp
+private val DELAY_STRIP_HEIGHT = 128.dp
+private val DELAY_SIDE_COLUMN = 220.dp
+private val DELAY_RULER_WIDTH = 380.dp
+private val DELAY_RULER_TOP = 80.dp
+private val DELAY_MARKER_HEIGHT = 10.dp
+private val DELAY_RULER_LABEL_WIDTH = 56.dp
 
 /** docs/12 §16: the delay control's top strip -- header, direction line and ruler on a fading scrim. */
 @Composable
 private fun SubtitleDelayStrip(delay: DelayState, flash: DelayFlash?, strings: UiStrings, modifier: Modifier = Modifier) {
-    val ink = LocalAccent.current.accentInk
     val mono = JellybeamTheme.MartianMono
     val archivo = JellybeamTheme.Archivo
     Box(
@@ -3451,31 +3569,36 @@ private fun SubtitleDelayStrip(delay: DelayState, flash: DelayFlash?, strings: U
             .height(DELAY_STRIP_HEIGHT)
             .background(DELAY_SCRIM_BRUSH),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 16.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = Osd.SAFE_INSET, end = Osd.SAFE_INSET, top = 16.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
             Column(modifier = Modifier.width(DELAY_SIDE_COLUMN)) {
                 BasicText(
                     text = stringResource(R.string.player_subtitle_delay_row).uppercaseUi(),
-                    style = TextStyle(fontFamily = mono, color = ink, fontSize = 8.sp, letterSpacing = (-0.02).em, shadow = DELAY_TEXT_SHADOW),
+                    style = TextStyle(fontFamily = mono, fontWeight = FontWeight.SemiBold, color = JellybeamTheme.Panna, fontSize = TvDesign.Caption, letterSpacing = (-0.02).em, shadow = DELAY_TEXT_SHADOW),
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 BasicText(
                     text = delay.track,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(fontFamily = archivo, color = JellybeamTheme.Panna2, fontSize = 9.sp, shadow = DELAY_TEXT_SHADOW),
+                    style = TextStyle(fontFamily = archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption, shadow = DELAY_TEXT_SHADOW),
                 )
             }
             Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     DelayArrow(text = "◀", lit = flash != null && !flash.right)
                     BasicText(
                         text = SubtitleDelay.format(strings, delay.delayMs),
-                        modifier = Modifier.widthIn(min = 100.dp),
+                        modifier = Modifier.widthIn(min = 120.dp),
                         style = TextStyle(
                             fontFamily = mono,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                             color = JellybeamTheme.Panna,
-                            fontSize = 18.sp,
+                            fontSize = 20.sp,
                             letterSpacing = (-0.04).em,
                             textAlign = TextAlign.Center,
                             shadow = DELAY_TEXT_SHADOW,
@@ -3483,19 +3606,19 @@ private fun SubtitleDelayStrip(delay: DelayState, flash: DelayFlash?, strings: U
                     )
                     DelayArrow(text = "▶", lit = flash != null && flash.right)
                 }
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 BasicText(
                     text = SubtitleDelay.direction(strings, delay.delayMs),
                     style = TextStyle(
                         fontFamily = archivo,
-                        color = if (delay.delayMs == 0L) JellybeamTheme.Panna2 else ink,
-                        fontSize = 9.sp,
+                        color = if (delay.delayMs == 0L) JellybeamTheme.Panna2 else JellybeamTheme.Panna,
+                        fontSize = TvDesign.Caption,
                         shadow = DELAY_TEXT_SHADOW,
                     ),
                 )
             }
             Column(modifier = Modifier.width(DELAY_SIDE_COLUMN), horizontalAlignment = Alignment.End) {
-                val hint = TextStyle(fontFamily = mono, color = JellybeamTheme.Panna2, fontSize = 7.sp, letterSpacing = (-0.02).em, shadow = DELAY_TEXT_SHADOW)
+                val hint = TextStyle(fontFamily = mono, color = JellybeamTheme.Panna2, fontSize = 12.sp, letterSpacing = (-0.02).em, shadow = DELAY_TEXT_SHADOW)
                 BasicText(text = stringResource(R.string.player_subtitle_delay_reset_hint).uppercaseUi(), style = hint)
                 Spacer(modifier = Modifier.height(4.dp))
                 BasicText(text = stringResource(R.string.player_subtitle_delay_close_hint).uppercaseUi(), style = hint)
@@ -3507,10 +3630,23 @@ private fun SubtitleDelayStrip(delay: DelayState, flash: DelayFlash?, strings: U
 
 @Composable
 private fun DelayArrow(text: String, lit: Boolean) {
-    BasicText(
-        text = text,
-        style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = if (lit) LocalAccent.current.accentInk else JellybeamTheme.Panna2, fontSize = 10.sp, shadow = DELAY_TEXT_SHADOW),
-    )
+    val shape = CircleShape
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .background(if (lit) JellybeamTheme.Panna else JellybeamTheme.GlassSurface, shape)
+            .then(if (lit) Modifier else Modifier.border(1.dp, JellybeamTheme.GlassBorder, shape)),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = text,
+            style = TextStyle(
+                fontFamily = JellybeamTheme.Archivo,
+                color = if (lit) JellybeamTheme.Notte else JellybeamTheme.Panna2,
+                fontSize = 12.sp,
+            ),
+        )
+    }
 }
 
 /** docs/12 §16: 20 ticks across [DELAY_RULER_WIDTH] with the offset filled from 0 to the marker; [rulerWindow] scrolls it past +-2500 ms. */
@@ -3519,10 +3655,10 @@ private fun DelayRuler(valueMs: Long, modifier: Modifier = Modifier) {
     val startMs = rulerWindow(valueMs)
     val ticks = remember(startMs) { rulerTicks(startMs) }
     val spanMs = 2 * SubtitleDelay.RULER_HALF_SPAN_MS
-    val line = JellybeamTheme.Panna.copy(alpha = 0.55f)
-    val tick = JellybeamTheme.Panna.copy(alpha = 0.75f)
-    val ink = LocalAccent.current.accentInk
-    Box(modifier = modifier.size(DELAY_RULER_WIDTH, 22.dp)) {
+    val line = JellybeamTheme.GlassBorder
+    val tick = JellybeamTheme.Panna.copy(alpha = 0.7f)
+    val fill = JellybeamTheme.Panna
+    Box(modifier = modifier.size(DELAY_RULER_WIDTH, 34.dp)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val pxPerMs = size.width / spanMs
             val baseline = DELAY_MARKER_HEIGHT.toPx() / 2
@@ -3531,28 +3667,28 @@ private fun DelayRuler(valueMs: Long, modifier: Modifier = Modifier) {
             drawRect(line, Offset(0f, baseline - hairline / 2), Size(size.width, hairline))
             val zeroX = xOf(0)
             val valueX = xOf(valueMs)
-            val bar = 2.dp.toPx()
-            drawRect(ink, Offset(minOf(zeroX, valueX), baseline - bar / 2), Size(kotlin.math.abs(valueX - zeroX), bar))
+            val bar = 2.5.dp.toPx()
+            drawRect(fill, Offset(minOf(zeroX, valueX), baseline - bar / 2), Size(kotlin.math.abs(valueX - zeroX), bar))
             for (ms in ticks) {
                 val major = ms % (2 * SubtitleDelay.RULER_TICK_MS) == 0L
-                val height = (if (major) 6.dp else 3.dp).toPx()
+                val height = (if (major) 7.dp else 3.5.dp).toPx()
                 drawRect(if (ms == 0L) JellybeamTheme.Panna else tick, Offset(xOf(ms) - hairline / 2, baseline), Size(hairline, height))
             }
-            val markerWidth = 2.dp.toPx()
+            val markerWidth = 2.5.dp.toPx()
             drawRoundRect(
-                ink,
+                fill,
                 Offset(valueX - markerWidth / 2, 0f),
                 Size(markerWidth, DELAY_MARKER_HEIGHT.toPx()),
                 CornerRadius(markerWidth / 2),
             )
         }
-        val labelStyle = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = 6.sp, textAlign = TextAlign.Center, shadow = DELAY_TEXT_SHADOW)
+        val labelStyle = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = 12.sp, textAlign = TextAlign.Center, shadow = DELAY_TEXT_SHADOW)
         for (ms in ticks) {
             if (ms % 1_000L != 0L) continue
             val centreDp = ((ms - startMs).toFloat() / spanMs * DELAY_RULER_WIDTH.value).dp
             BasicText(
                 text = SubtitleDelay.signed(ms),
-                modifier = Modifier.offset(x = centreDp - DELAY_RULER_LABEL_WIDTH / 2, y = 13.dp).width(DELAY_RULER_LABEL_WIDTH),
+                modifier = Modifier.offset(x = centreDp - DELAY_RULER_LABEL_WIDTH / 2, y = 14.dp).width(DELAY_RULER_LABEL_WIDTH),
                 style = labelStyle,
             )
         }
@@ -3572,13 +3708,13 @@ private fun BufferingPill(info: BufferingInfo, modifier: Modifier = Modifier) {
     }
     Row(
         modifier = modifier
-            .background(JellybeamTheme.SurfaceRaised.copy(alpha = 0xee / 255f), RoundedCornerShape(SKIP_PILL_RADIUS))
+            .playerGlassPlate()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LoadingDots()
-        BasicText(text = text, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 13.sp))
+        BasicText(text = text, style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = TvDesign.Caption))
     }
 }
 
@@ -3586,7 +3722,7 @@ private fun BufferingPill(info: BufferingInfo, modifier: Modifier = Modifier) {
 private fun ReconnectingPill(info: ReconnectingInfo, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
-            .background(JellybeamTheme.SurfaceRaised.copy(alpha = 0xee / 255f), RoundedCornerShape(SKIP_PILL_RADIUS))
+            .playerGlassPlate()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -3594,7 +3730,7 @@ private fun ReconnectingPill(info: ReconnectingInfo, modifier: Modifier = Modifi
         LoadingDots()
         BasicText(
             text = stringResource(R.string.player_reconnecting_label, info.attempt),
-            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 13.sp),
+            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = TvDesign.Caption),
         )
     }
 }

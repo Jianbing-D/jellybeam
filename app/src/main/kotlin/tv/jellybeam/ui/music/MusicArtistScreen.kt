@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -27,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,6 +40,7 @@ import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.i18n.UiStrings
 import tv.jellybeam.i18n.rememberUiStrings
 import tv.jellybeam.player.music.MusicSource
@@ -96,16 +101,42 @@ internal fun MusicArtistScreen(
                 val performerOnly = state.albums.isEmpty() && state.songs.isNotEmpty()
                 val backdrop = state.card?.backdropTag?.let { ArtSource.Own(artistId, it, ImageKind.BACKDROP) }
                 Box(Modifier.fillMaxSize()) {
-                    // docs/29 §9 B3: the 16:9 backdrop is a hard-edged panel in the top-right corner (840×472 px), clear of the action row.
+                    // docs/29 §9 B3: the 16:9 backdrop in the top-right corner, framed with rounded corners and faded gently into Notte.
                     if (backdrop != null) {
-                        CardArtImage(
-                            source = backdrop,
-                            imageUrl = rememberMusicImageUrl(420.dp),
-                            itemName = artist.name,
-                            contentAlpha = 1f,
-                            aspect = 16f / 9f,
-                            modifier = Modifier.align(Alignment.TopEnd).size(420.dp, 236.dp),
-                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 20.dp, end = 24.dp)
+                                .size(420.dp, 236.dp)
+                                .clip(RoundedCornerShape(TvDesign.CardRadius)),
+                        ) {
+                            CardArtImage(
+                                source = backdrop,
+                                imageUrl = rememberMusicImageUrl(420.dp),
+                                itemName = artist.name,
+                                contentAlpha = 1f,
+                                aspect = 16f / 9f,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            0f to JellybeamTheme.Notte.copy(alpha = 0.72f),
+                                            0.35f to Color.Transparent,
+                                            1f to Color.Transparent,
+                                        ),
+                                    )
+                                    .background(
+                                        Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            0.6f to Color.Transparent,
+                                            1f to JellybeamTheme.Notte.copy(alpha = 0.85f),
+                                        ),
+                                    ),
+                            )
+                        }
                     }
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = MUSIC_PAGE_START, top = 40.dp, bottom = 24.dp)) {
                         if (artist.primaryTag != null) {
@@ -118,7 +149,7 @@ internal fun MusicArtistScreen(
                         Spacer(Modifier.height(8.dp))
                         PageTitle(artist.name, 34, Modifier.width(if (performerOnly || (state.mostPlayed.isEmpty() && backdrop == null)) WIDE_NAME_WIDTH else NAME_WIDTH))
                         Spacer(Modifier.height(8.dp))
-                        BasicText(artistHeaderLine(artist, strings), maxLines = 1, style = monoStyle(JellybeamTheme.Panna2, 11))
+                        BasicText(artistHeaderLine(artist, strings), maxLines = 1, style = monoStyle(JellybeamTheme.Panna2, TvDesign.Caption))
                         Spacer(Modifier.height(20.dp))
                         MusicActionRow(
                             PageActions(
@@ -191,7 +222,7 @@ private fun MostPlayed(
     modifier: Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        MonoLine(stringResource(R.string.music_most_played), JellybeamTheme.Grigio, 10, Modifier.padding(start = 10.dp, bottom = 8.dp))
+        MonoLine(stringResource(R.string.music_most_played), JellybeamTheme.Grigio, 13, Modifier.padding(start = 10.dp, bottom = 8.dp))
         songs.forEachIndexed { index, card ->
             TrackRow(
                 data = TrackRowData(
@@ -230,7 +261,7 @@ private fun ArtistSongs(
 ) {
     val columns = songColumns(SongSource.Artist(artistId, GridSort(GridSortField.YEAR, descending = false)))
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        MonoLine(stringResource(R.string.music_tab_songs), JellybeamTheme.Grigio, 10, Modifier.padding(start = 10.dp, bottom = 8.dp))
+        MonoLine(stringResource(R.string.music_tab_songs), JellybeamTheme.Grigio, 13, Modifier.padding(start = 10.dp, bottom = 8.dp))
         songs.forEachIndexed { index, card ->
             TrackRow(
                 data = songRowData(card, columns, strings, System.currentTimeMillis(), deviceZone(), number = (index + 1).toString()),
@@ -249,16 +280,21 @@ private fun ArtistSongs(
 /** Rows from the end at which the next page of a performer's songs is asked for. */
 private const val SONGS_AHEAD = 12
 
+private val SHELF_FOCUS_CLEAR = 14.dp
+
 /** docs/29 §9 B: a titled shelf of square album cards with its count; OK opens the album. */
 @Composable
 private fun Shelf(title: String, albums: List<Card>, memory: FocusMemory, imageUrl: MusicImageUrl, strings: UiStrings, nav: MusicNav, byYear: Boolean) {
     Column {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BasicText(title, style = archivo(JellybeamTheme.Panna, 20.sp, FontWeight.SemiBold))
-            BasicText(albums.size.toString(), style = archivo(JellybeamTheme.Grigio, 13.sp, FontWeight.Normal))
+            BasicText(albums.size.toString(), style = archivo(JellybeamTheme.Grigio, TvDesign.Caption, FontWeight.Normal))
         }
-        Spacer(Modifier.height(14.dp))
-        LazyRow(contentPadding = PaddingValues(end = MUSIC_PAGE_START), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        LazyRow(
+            modifier = Modifier.offset(x = -SHELF_FOCUS_CLEAR),
+            contentPadding = PaddingValues(start = SHELF_FOCUS_CLEAR, end = MUSIC_PAGE_START, top = SHELF_FOCUS_CLEAR, bottom = SHELF_FOCUS_CLEAR),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
             items(albums, key = { it.id }, contentType = { "album" }) { card ->
                 SquareCard(
                     title = card.name,
@@ -277,9 +313,9 @@ private fun Shelf(title: String, albums: List<Card>, memory: FocusMemory, imageU
 @Composable
 private fun ArtistSkeleton() {
     Column(Modifier.padding(start = MUSIC_PAGE_START, top = 48.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        MusicSkeleton(60.dp, 11.dp)
-        MusicSkeleton(300.dp, 34.dp, radius = 3.dp)
-        MusicSkeleton(200.dp, 11.dp)
+        MusicSkeleton(60.dp, 13.dp, radius = 6.dp)
+        MusicSkeleton(300.dp, 34.dp, radius = 8.dp)
+        MusicSkeleton(200.dp, 13.dp, radius = 6.dp)
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MusicSkeleton(110.dp, 36.dp, radius = 18.dp)
             MusicSkeleton(110.dp, 36.dp, radius = 18.dp)

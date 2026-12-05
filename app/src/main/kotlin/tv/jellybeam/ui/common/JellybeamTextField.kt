@@ -15,7 +15,10 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -24,12 +27,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
+import tv.jellybeam.TvDesign
 import tv.jellybeam.ui.focus.isSelectKey
 
 /** What a remote key does on a focused text field (docs/15 §4.1). */
@@ -46,8 +49,14 @@ internal fun fieldKeyAction(action: Int, keyCode: Int): FieldKey = when {
     else -> FieldKey.Pass
 }
 
+private val FieldShape = RoundedCornerShape(TvDesign.ControlRadius)
+private val FieldSelectionColors = TextSelectionColors(
+    handleColor = JellybeamTheme.Notte,
+    backgroundColor = JellybeamTheme.Notte.copy(alpha = 0.22f),
+)
+
 /**
- * The house single-line text field: optional label, Hairline border at rest and accent while focused.
+ * The house single-line text field: optional label, glass at rest and elevated white on focus.
  * [fieldModifier] goes on the text input itself (focus keys, requesters, focus properties); [compact]
  * is the action-panel size.
  */
@@ -65,7 +74,9 @@ internal fun JellybeamTextField(
     compact: Boolean = false,
 ) {
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
+    val ink = if (isFocused) JellybeamTheme.Notte else JellybeamTheme.Panna
+    val fill = if (isFocused) JellybeamTheme.Panna else JellybeamTheme.GlassSurface
+    val border = if (isFocused) Modifier else Modifier.border(1.dp, JellybeamTheme.GlassBorder, FieldShape)
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
@@ -73,47 +84,50 @@ internal fun JellybeamTextField(
         if (label != null) {
             BasicText(
                 text = label,
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 12.sp),
+                style = archivo(
+                    color = if (isFocused) JellybeamTheme.Panna else JellybeamTheme.Panna2,
+                    size = TvDesign.Caption,
+                    weight = FontWeight.Medium,
+                ),
             )
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(JellybeamTheme.Surface, RoundedCornerShape(8.dp))
-                .border(2.dp, if (isFocused) accent.accentInk else JellybeamTheme.Hairline, RoundedCornerShape(8.dp))
+                .tvControlLift(isFocused, FieldShape)
+                .background(fill, FieldShape)
+                .then(border)
                 .padding(horizontal = if (compact) 14.dp else 16.dp, vertical = if (compact) 10.dp else 12.dp),
         ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(fieldModifier)
-                    .onPreviewKeyEvent { key ->
-                        val event = key.nativeKeyEvent
-                        when (fieldKeyAction(event.action, event.keyCode)) {
-                            FieldKey.OpenKeyboard -> {
-                                keyboard?.show()
-                                true
+            CompositionLocalProvider(LocalTextSelectionColors provides FieldSelectionColors) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(fieldModifier)
+                        .onPreviewKeyEvent { key ->
+                            val event = key.nativeKeyEvent
+                            when (fieldKeyAction(event.action, event.keyCode)) {
+                                FieldKey.OpenKeyboard -> {
+                                    keyboard?.show()
+                                    true
+                                }
+                                FieldKey.FocusUp -> focusManager.moveFocus(FocusDirection.Up)
+                                FieldKey.FocusDown -> focusManager.moveFocus(FocusDirection.Down)
+                                FieldKey.Swallow -> true
+                                FieldKey.Pass -> false
                             }
-                            FieldKey.FocusUp -> focusManager.moveFocus(FocusDirection.Up)
-                            FieldKey.FocusDown -> focusManager.moveFocus(FocusDirection.Down)
-                            FieldKey.Swallow -> true
-                            FieldKey.Pass -> false
-                        }
-                    },
-                textStyle = TextStyle(
-                    fontFamily = JellybeamTheme.Archivo,
-                    color = JellybeamTheme.Panna,
-                    fontSize = if (compact) 15.sp else 16.sp,
-                ),
-                singleLine = true,
-                cursorBrush = SolidColor(accent.accentInk),
-                visualTransformation = visualTransformation,
-                keyboardOptions = keyboardOptions,
-                keyboardActions = keyboardActions,
-                interactionSource = interactionSource,
-            )
+                        },
+                    textStyle = archivo(ink, if (compact) 15.sp else TvDesign.Body, FontWeight.Normal),
+                    singleLine = true,
+                    cursorBrush = SolidColor(ink),
+                    visualTransformation = visualTransformation,
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
+                    interactionSource = interactionSource,
+                )
+            }
         }
     }
 }

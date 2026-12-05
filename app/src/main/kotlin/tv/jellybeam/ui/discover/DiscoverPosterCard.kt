@@ -2,15 +2,14 @@ package tv.jellybeam.ui.discover
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -22,14 +21,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.request.ImageRequest
@@ -38,11 +38,12 @@ import tv.jellybeam.AppForeground
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.LocalAccent
 import tv.jellybeam.ui.cards.ArtBox
-import tv.jellybeam.ui.cards.CardTitleText
+import tv.jellybeam.ui.cards.PosterTitleBlock
 import tv.jellybeam.ui.cards.IMAGE_LOAD_MAX_RETRIES
 import tv.jellybeam.ui.cards.PlaceholderTile
 import tv.jellybeam.ui.cards.POSTER_CELL_WIDTH
 import tv.jellybeam.ui.cards.imageRetryDelayMs
+import tv.jellybeam.ui.cards.rememberSkeletonPulseAlpha
 import uniffi.jellybeam_core.SeerrAvailability
 
 /**
@@ -67,14 +68,16 @@ fun SeerrPosterCard(
     val badge = remember(availability) { availabilityBadge(availability) }
 
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .zIndex(if (isFocused) 1f else 0f)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         ArtBox(width = width, height = height, isFocused = isFocused) {
             SeerrPosterArt(posterUrl = posterUrl, title = title, modifier = Modifier.fillMaxSize())
             SeerrAvailabilityBadgeOverlay(badge)
         }
-        SeerrPosterTitleBlock(width = width, title = title, year = year, isFocused = isFocused)
+        PosterTitleBlock(width = width, title = title, meta = year?.toString(), isFocused = isFocused)
     }
 }
 
@@ -126,7 +129,18 @@ private fun SeerrPosterArt(posterUrl: String?, title: String, modifier: Modifier
 
     Box(modifier = modifier) {
         if (painterState !is AsyncImagePainter.State.Success) {
-            PlaceholderTile(name = title, modifier = Modifier.fillMaxSize())
+            val exhausted = painterState is AsyncImagePainter.State.Error && retryAttempt >= IMAGE_LOAD_MAX_RETRIES
+            if (exhausted) {
+                PlaceholderTile(name = title, modifier = Modifier.fillMaxSize())
+            } else {
+                val pulseAlpha = rememberSkeletonPulseAlpha()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = pulseAlpha.value }
+                        .background(JellybeamTheme.SurfaceRaised),
+                )
+            }
         }
         AsyncImage(
             model = model,
@@ -180,28 +194,8 @@ private fun BoxScope.SeerrAvailabilityBadgeOverlay(badge: SeerrAvailabilityBadge
         ) {
             BasicText(
                 text = "½",
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 10.sp),
+                style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 12.sp),
             )
         }
-    }
-}
-
-/** [tv.jellybeam.ui.cards.PosterCard]'s `PosterTitleBlock`, re-created since that one is `private` to
- * its file.
- */
-@Composable
-private fun SeerrPosterTitleBlock(width: Dp, title: String, year: Int?, isFocused: Boolean) {
-    val titleColor = if (isFocused) JellybeamTheme.Panna else JellybeamTheme.Panna2
-    val metaColor = if (isFocused) JellybeamTheme.Panna2 else JellybeamTheme.Grigio
-
-    Column(modifier = Modifier.width(width)) {
-        CardTitleText(title = title, color = titleColor)
-        BasicText(
-            text = year?.toString().orEmpty(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.height(16.dp),
-            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = metaColor, fontSize = 11.sp),
-        )
     }
 }

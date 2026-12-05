@@ -85,6 +85,44 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun `returning to the same query after a coalesced edit still completes`() = runTest {
+        val fake = FakeCoreGateway()
+        val model = SearchViewModel(fake)
+        model.onQueryChange("same")
+        advanceUntilIdle()
+        model.onQueryChange("different")
+        model.onQueryChange("same")
+        advanceUntilIdle()
+        assertEquals(2, fake.searchCalls.size)
+        assertEquals(false, model.state.value.isSearching)
+    }
+
+    @Test
+    fun `retrying an unavailable library search retains the query`() = runTest {
+        val card = testCard(id = "found")
+        val fake = FakeCoreGateway()
+        var failed = false
+        val gateway = object : CoreGateway by fake {
+            override suspend fun search(query: String, limit: UInt): List<Card> {
+                if (!failed) {
+                    failed = true
+                    error("temporary failure")
+                }
+                return listOf(card)
+            }
+        }
+        val model = SearchViewModel(gateway)
+        model.onQueryChange("found")
+        advanceUntilIdle()
+        assertTrue(model.state.value.libraryUnavailable)
+        model.retryLibrary()
+        advanceUntilIdle()
+        assertEquals(false, model.state.value.libraryUnavailable)
+        assertEquals(listOf(card), model.state.value.results)
+        assertEquals("found", model.state.value.query)
+    }
+
+    @Test
     fun `a blank query clears results without ever calling the gateway`() = runTest {
         val results = listOf(testCard(id = "q1"))
         val fake = FakeCoreGateway(searchResultsByQuery = mapOf("quantum" to results))

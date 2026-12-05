@@ -104,7 +104,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.memory.MemoryCache
@@ -113,8 +112,8 @@ import java.time.ZoneId
 import java.util.Date
 import kotlinx.coroutines.launch
 import tv.jellybeam.AppGraph
+import tv.jellybeam.TvDesign
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.ui.cards.rememberEdgeMarginBringIntoViewSpec
 import tv.jellybeam.R
 import tv.jellybeam.i18n.UiStrings
@@ -123,8 +122,15 @@ import tv.jellybeam.i18n.uppercaseUi
 import tv.jellybeam.perf.PerfLog
 import tv.jellybeam.player.PlaybackActivity
 import tv.jellybeam.ui.common.ActiveWhileTop
+import tv.jellybeam.ui.common.GlyphIcon
+import tv.jellybeam.ui.common.PILL_SHAPE
+import tv.jellybeam.ui.common.Pill
+import tv.jellybeam.ui.common.PillMetrics
+import tv.jellybeam.ui.common.PlayGlyph
 import tv.jellybeam.ui.common.openTrailer
 import tv.jellybeam.ui.common.rememberMinuteClock
+import tv.jellybeam.ui.common.tvControlLift
+import tv.jellybeam.ui.common.tvPressTracker
 import tv.jellybeam.ui.discover.DISCOVER_PAGE_MARGIN
 import tv.jellybeam.ui.discover.DiscoverErrorMessage
 import tv.jellybeam.ui.cards.WIDE_ART_ASPECT
@@ -149,6 +155,7 @@ import tv.jellybeam.ui.focus.RefreshRestoreOwner
 import tv.jellybeam.ui.focus.rememberRefreshRestoreOwner
 import tv.jellybeam.ui.focus.asFocusTarget
 import tv.jellybeam.ui.focus.focusKey
+import tv.jellybeam.ui.focus.latestBringIntoView
 import tv.jellybeam.ui.focus.placeByKeys
 import tv.jellybeam.ui.focus.LocalFocusSeat
 import tv.jellybeam.ui.focus.restoreNow
@@ -178,7 +185,7 @@ private const val SERIES_ITEM_TYPE = "Series"
 private const val EPISODE_ITEM_TYPE = "Episode"
 
 /** §0's shared safe area, matching Home's own updated `PAGE_MARGIN`. */
-internal val PAGE_MARGIN = 40.dp
+internal val PAGE_MARGIN = TvDesign.PageInset
 
 private val EPISODE_BACKDROP_HEIGHT = 350.dp
 private val SERIES_BACKDROP_HEIGHT = 330.dp
@@ -187,48 +194,46 @@ private val MOVIE_BACKDROP_HEIGHT = 330.dp
 // docs/23-detail-layout-rules.md Rule 1: hero poster figure (148x222, radius 4, 26dp gap).
 private val HERO_POSTER_WIDTH = 148.dp
 private val HERO_POSTER_HEIGHT = 222.dp
-private val HERO_POSTER_RADIUS = 4.dp
+private val HERO_POSTER_RADIUS = TvDesign.CardRadius
 private val HERO_POSTER_GAP = 26.dp
 
 // docs/23-detail-layout-rules.md Rule 2: one title clamp shared by all three screens.
 internal val DETAIL_TITLE_STYLE = TextStyle(
     fontFamily = JellybeamTheme.Archivo,
-    fontWeight = FontWeight.ExtraBold,
+    fontWeight = FontWeight.Bold,
     color = JellybeamTheme.Panna,
-    fontSize = 32.sp,
-    lineHeight = 34.sp,
+    fontSize = TvDesign.Hero,
+    lineHeight = 40.sp,
 )
 
 // docs/11 §Loading state: every style and metric a skeleton measures lives here, shared with the
 // real text, so a region and its skeleton cannot drift apart.
-// Metrics only: the eyebrow's colour is the accent ink, applied where it is drawn.
-internal val EYEBROW_STYLE = TextStyle(fontFamily = JellybeamTheme.MartianMono, fontSize = 11.sp, letterSpacing = (-0.02).em)
-internal val DETAIL_META_LINE_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 14.sp)
-private val MOVIE_META_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 13.5.sp)
-private val RATING_BADGE_STYLE = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = 9.5.sp)
-internal val GENRE_CHIP_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 11.sp)
+internal val EYEBROW_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption, fontWeight = FontWeight.Medium)
+internal val DETAIL_META_LINE_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = TvDesign.Body, fontWeight = FontWeight.Medium)
+internal val GENRE_CHIP_STYLE = EYEBROW_STYLE.copy(color = JellybeamTheme.Panna)
 internal val GENRE_CHIP_VPAD = 4.dp
-internal val CREDITS_LABEL_STYLE = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Grigio, fontSize = 8.5.sp, letterSpacing = (-0.02).em)
-internal val CREDITS_NAMES_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 11.sp)
-private val CREDITS_STUDIO_STYLE = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Grigio, fontSize = 8.5.sp)
-internal val CREDITS_SEPARATOR_STYLE = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Hairline, fontSize = 9.sp)
+internal val CREDITS_LABEL_STYLE = EYEBROW_STYLE
+internal val CREDITS_NAMES_STYLE = GENRE_CHIP_STYLE.copy(fontWeight = FontWeight.Normal)
+private val CREDITS_STUDIO_STYLE = EYEBROW_STYLE
+internal val CREDITS_SEPARATOR_STYLE = EYEBROW_STYLE.copy(color = JellybeamTheme.Grigio)
 /** The box-drawing bar (as rendered) the credits and spec rows join their cells with. */
 internal const val BOX_SEPARATOR = " │ "
-internal val SPEC_TEXT_STYLE = TextStyle(fontFamily = JellybeamTheme.MartianMono, fontSize = 9.sp)
+internal val SPEC_TEXT_STYLE = EYEBROW_STYLE
 internal val SPEC_PILL_VPAD = 5.dp
 private val SPEC_PILL_HPAD = 12.dp
 /** Small-caps section label shared by the Cast header and the Seasons label. */
-internal val CAST_HEADER_STYLE = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Grigio, fontSize = 10.sp, letterSpacing = (-0.02).em)
-internal val CAST_NAME_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna, fontSize = 11.sp, textAlign = TextAlign.Center)
-internal val CAST_ROLE_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 10.sp, textAlign = TextAlign.Center)
+internal val CAST_HEADER_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.SemiBold, color = JellybeamTheme.Panna, fontSize = TvDesign.Section)
+internal val CAST_NAME_STYLE = GENRE_CHIP_STYLE.copy(textAlign = TextAlign.Center)
+internal val CAST_ROLE_STYLE = EYEBROW_STYLE.copy(fontWeight = FontWeight.Normal, textAlign = TextAlign.Center)
 internal val CAST_HEADER_GAP = 12.dp
 internal val CAST_NAME_GAP = 8.dp
 internal val CAST_ROLE_GAP = 2.dp
-internal val SEASON_CHIP_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-internal val SEASON_CHIP_VPAD = 4.5.dp
+internal val SEASON_CHIP_STYLE = GENRE_CHIP_STYLE.copy(fontWeight = FontWeight.SemiBold)
+internal val SEASON_CHIP_VPAD = 7.dp
 internal val SEASON_ROW_GAP = 14.dp
-internal val SEASON_CHIP_GAP = 6.dp
-internal val EPISODE_SHELF_GAP = 15.dp
+internal val SEASON_CHIP_GAP = TvDesign.RowGap
+internal val EPISODE_SHELF_GAP = TvDesign.RowItemGap
+internal val DETAIL_SHELF_FOCUS_ROOM = 12.dp
 
 /** The overview's own focus-stop key ([OverviewBlock]/[MoreStop]/[SynopsisPanel]'s shared
  * contract).
@@ -240,20 +245,18 @@ private const val LISTS_RETRY_KEY = "lists:retry"
 
 // One pill spec for every Detail screen's action row, enforced via `widthIn(min = ...)`, never
 // `fillMaxWidth()`/`weight()` (which would stretch every button uniformly).
-// [ACTION_BUTTON_MIN_WIDTH]
-// is a floor close to a real single-word label's own width, so it rarely engages on long labels.
-// internal (not private): [DetailActionPanel.kt]'s MenuDoorPill reuses these so the door matches
-// the primary pill's real, already-tuned geometry exactly (docs/19 §1 rule 1).
-internal val ACTION_BUTTON_HEIGHT = 34.dp
-internal val ACTION_BUTTON_MIN_WIDTH = 80.dp
+// The transport CTA keeps a broader silhouette than the secondary controls, even when they have focus.
+internal val ACTION_BUTTON_HEIGHT = 46.dp
+internal val ACTION_BUTTON_MIN_WIDTH = 124.dp
 internal val ACTION_BUTTON_HPADDING = 24.dp
+private val SECONDARY_ACTION_HEIGHT = 36.dp
 
 /** docs/19 §1.5: the panel's own entry/exit tween, and the page's matching reflow -- both share
  * this one duration.
  */
 private const val PANEL_SLIDE_MS = 250
 
-private val SECTION_TOP_GAP = 28.dp
+private val SECTION_TOP_GAP = TvDesign.SectionGap
 
 // §D.2: one scrim recipe ([tv.jellybeam.ui.theme.DETAIL_HORIZONTAL_SCRIM_STOPS]/
 // [tv.jellybeam.ui.theme.DETAIL_VERTICAL_SCRIM_STOPS], a Detail-only pair distinct from Home hero's
@@ -682,6 +685,7 @@ private fun EpisodeDetailScreen(
     // docs/23-detail-layout-rules.md Rule 2's full-synopsis panel.
     var synopsisOpen by remember(card.id) { mutableStateOf(false) }
     val synopsisScope = rememberCoroutineScope()
+    var sourceDetailsOpen by remember(card.id) { mutableStateOf(false) }
     // docs/11 §Loading state: the lower band is present while either of its cells is loading or
     // has content, decided from region states (not raw data) so Up Next never shifts when the
     // spec strip arrives.
@@ -802,7 +806,8 @@ private fun EpisodeDetailScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(JellybeamTheme.Notte)
-            .verticalScroll(episodeScrollState),
+            .verticalScroll(episodeScrollState)
+            .latestBringIntoView(episodeScrollState),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             // Computed inline, not remembered, so a refreshed Card recomputes instead of staying
@@ -831,7 +836,7 @@ private fun EpisodeDetailScreen(
                     .padding(end = contentEndInset),
             ) {
                 Column(
-                    modifier = Modifier.padding(start = PAGE_MARGIN).width(510.dp),
+                    modifier = Modifier.padding(horizontal = PAGE_MARGIN).width(510.dp),
                     verticalArrangement = Arrangement.spacedBy(EPISODE_TEXT_GAP),
                 ) {
                     eyebrow?.let { EyebrowText(it) }
@@ -874,15 +879,15 @@ private fun EpisodeDetailScreen(
                             onOpenMenu = { memory.captureInvoker(); viewModel.openMenu(allowPlayback = sources.blockedLabel == null) },
                         )
                     }
-                    SourceRow(sources, memory)
                     OverviewBlock(
                         text = DetailFormatting.overview(card, detail),
-                        color = JellybeamTheme.Panna2,
+                        color = JellybeamTheme.Panna,
                         memory = memory,
                         moreKey = OVERVIEW_MORE_KEY,
                         onMore = { synopsisOpen = true },
                     )
                     CreditsRegion(strings, itemDetailLoaded, detail?.directors, detail?.writers, emptyList())
+                    SourceRow(sources, memory, onOpenDetails = { sourceDetailsOpen = true })
                 }
 
                 if (showLowerBand) {
@@ -953,6 +958,11 @@ private fun EpisodeDetailScreen(
             },
             isTop = isTop,
         )
+    } else if (sourceDetailsOpen) {
+        SourceDetailsSheet(card.id, isTop) {
+            sourceDetailsOpen = false
+            synopsisScope.launch { memory.placeByKeys(listOf(SOURCE_DETAILS_KEY), focusGate) }
+        }
     }
     }
     }
@@ -977,7 +987,11 @@ private fun EpisodeActionRow(
     memory: FocusMemory,
     onOpenMenu: () -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
         if (action != DetailFormatting.PrimaryAction.None) {
             val label = when (action) {
                 is DetailFormatting.PrimaryAction.Playable -> action.label
@@ -1014,20 +1028,16 @@ internal val UP_NEXT_THUMB_HEIGHT = 54.dp
 internal val UP_NEXT_PANEL_PADDING = 14.dp
 internal val UP_NEXT_THUMB_TITLE_GAP = 11.dp
 internal val UP_NEXT_PANEL_WIDTH = 310.dp
-internal val UP_NEXT_PANEL_SHAPE = RoundedCornerShape(4.dp)
-internal const val UP_NEXT_PANEL_FILL_ALPHA = 0.92f
+internal val UP_NEXT_PANEL_SHAPE = RoundedCornerShape(TvDesign.CardRadius)
 internal val UP_NEXT_LABEL_GAP = 10.dp
 internal val UP_NEXT_TITLE_META_GAP = 4.dp
-internal val UP_NEXT_THUMB_RADIUS = 2.dp
-/** Two 13.5sp/17sp title lines, reserved even when the title is one line. */
-internal val UP_NEXT_TITLE_HEIGHT = 34.dp
-// Metrics only, like [EYEBROW_STYLE]: the label is drawn in the accent ink.
-internal val UP_NEXT_LABEL_STYLE = TextStyle(fontFamily = JellybeamTheme.MartianMono, fontSize = 10.sp, letterSpacing = (-0.02).em)
-private val UP_NEXT_TITLE_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.SemiBold, color = JellybeamTheme.Panna, fontSize = 13.5.sp, lineHeight = 17.sp)
-internal val UP_NEXT_META_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 11.sp)
+internal val UP_NEXT_THUMB_RADIUS = TvDesign.ControlRadius
+internal val UP_NEXT_LABEL_STYLE = EYEBROW_STYLE
+internal val UP_NEXT_TITLE_STYLE = DETAIL_META_LINE_STYLE.copy(fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
+internal val UP_NEXT_META_STYLE = EYEBROW_STYLE.copy(fontWeight = FontWeight.Normal)
 
 /**
- * §C.1: mono "UP NEXT" label, then one row of (thumb, 11dp gap, title-over-meta column) -- no
+ * §C.1: "UP NEXT" label, then one row of (thumb, 11dp gap, title-over-meta column) -- no
  * fixed height anywhere, so the panel hugs exactly what it draws. It's the right cell of
  * [EpisodeDetailScreen]'s lower-band Row, not a screen-relative overlay.
  */
@@ -1035,32 +1045,33 @@ internal val UP_NEXT_META_STYLE = TextStyle(fontFamily = JellybeamTheme.Archivo,
 private fun UpNextPanel(nextEpisode: Card, onClick: () -> Unit, memory: FocusMemory, modifier: Modifier = Modifier) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
     // Computed inline, not remembered, so a refreshed nextEpisode recomputes instead of staying
     // stale.
     val artSource = CardFormatting.railArtSource(nextEpisode)
     val metaLine = DetailFormatting.runtimeAndDateLine(rememberUiStrings(), nextEpisode.runtimeTicks, nextEpisode.premiereDate)
-    val titleColumnWidth = UP_NEXT_PANEL_WIDTH - UP_NEXT_PANEL_PADDING * 2 - UP_NEXT_THUMB_WIDTH - UP_NEXT_THUMB_TITLE_GAP
     val density = LocalDensity.current
     val thumbImageWidth = remember(density) {
         CardFormatting.bucketedImageWidth(with(density) { UP_NEXT_THUMB_WIDTH.roundToPx() })
+    }
+    val thumbImageUrl = remember(thumbImageWidth) {
+        { itemId: String, kind: ImageKind, tag: String -> AppGraph.gateway.imageUrl(itemId, kind, tag, thumbImageWidth) }
     }
 
     Column(
         modifier = modifier
             .focusKey(memory, "up-next")
             .width(UP_NEXT_PANEL_WIDTH)
-            .focusRing(isFocused = isFocused, cornerRadius = 4.dp, color = accent.accentInk)
-            .clip(UP_NEXT_PANEL_SHAPE)
-            .background(JellybeamTheme.Notte.copy(alpha = UP_NEXT_PANEL_FILL_ALPHA))
-            .border(1.dp, JellybeamTheme.Hairline, UP_NEXT_PANEL_SHAPE)
+            .tvControlLift(isFocused, UP_NEXT_PANEL_SHAPE)
+            .focusRing(isFocused = isFocused, cornerRadius = TvDesign.CardRadius, color = TvDesign.FocusRingColor)
+            .background(if (isFocused) JellybeamTheme.GlassSelected else JellybeamTheme.GlassSurface, UP_NEXT_PANEL_SHAPE)
+            .border(1.dp, JellybeamTheme.GlassBorder, UP_NEXT_PANEL_SHAPE)
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(UP_NEXT_PANEL_PADDING),
         verticalArrangement = Arrangement.spacedBy(UP_NEXT_LABEL_GAP),
     ) {
         BasicText(
             text = stringResource(R.string.detail_up_next),
-            style = UP_NEXT_LABEL_STYLE.copy(color = accent.accentInk),
+            style = UP_NEXT_LABEL_STYLE,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(UP_NEXT_THUMB_TITLE_GAP)) {
             Box(
@@ -1071,7 +1082,7 @@ private fun UpNextPanel(nextEpisode: Card, onClick: () -> Unit, memory: FocusMem
             ) {
                 CardArtImage(
                     source = artSource,
-                    imageUrl = { itemId, kind, tag -> AppGraph.gateway.imageUrl(itemId, kind, tag, thumbImageWidth) },
+                    imageUrl = thumbImageUrl,
                     itemName = nextEpisode.name,
                     contentAlpha = 1f,
                     blurhash = nextEpisode.blurhash,
@@ -1079,12 +1090,13 @@ private fun UpNextPanel(nextEpisode: Card, onClick: () -> Unit, memory: FocusMem
                     aspect = WIDE_ART_ASPECT,
                 )
             }
-            Column(modifier = Modifier.width(titleColumnWidth), verticalArrangement = Arrangement.spacedBy(UP_NEXT_TITLE_META_GAP)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(UP_NEXT_TITLE_META_GAP)) {
                 BasicText(
                     text = nextEpisode.name,
+                    minLines = 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth().height(UP_NEXT_TITLE_HEIGHT),
+                    modifier = Modifier.fillMaxWidth(),
                     style = UP_NEXT_TITLE_STYLE,
                 )
                 metaLine?.let {
@@ -1289,7 +1301,8 @@ private fun SeriesDetailScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(JellybeamTheme.Notte)
-            .verticalScroll(seriesScrollState),
+            .verticalScroll(seriesScrollState)
+            .latestBringIntoView(seriesScrollState),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             // Computed inline, not remembered, so a refreshed Card recomputes instead of staying
@@ -1378,7 +1391,7 @@ private fun SeriesDetailScreen(
                         // primary pill reaches the MORE stop.
                         OverviewBlock(
                             text = DetailFormatting.overview(card, detail),
-                            color = JellybeamTheme.Grigio,
+                            color = JellybeamTheme.Panna,
                             memory = memory,
                             moreKey = OVERVIEW_MORE_KEY,
                             onMore = { synopsisOpen = true },
@@ -1431,6 +1444,7 @@ private fun SeriesDetailScreen(
                     content = {
                         SeasonEpisodeShelf(
                             episodes = episodes,
+                            currentEpisodeId = (primaryAction as? DetailFormatting.PrimaryAction.Playable)?.targetId,
                             enterable = shelfEnterable,
                             onOpenDetail = onOpenDetail,
                             memory = memory,
@@ -1534,9 +1548,10 @@ private fun SeriesActionRow(
 ) {
     // No vertical margin (unlike Episode's row): the hero column's 11dp gap already clears the ring
     // outset.
-    Row(
+    FlowRow(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         if (action == DetailFormatting.PrimaryAction.None && primaryPending) {
             // docs/11 §Loading state: the slot holds the row's height and the common "Play" width
@@ -1579,7 +1594,7 @@ private fun SeriesActionRow(
 }
 
 /**
- * §D.5: mono "SEASONS" label, chip row, and right-aligned summary all land on one row. docs/19
+ * §D.5: "SEASONS" label, chip row, and right-aligned summary all land on one row. docs/19
  * §1.5 FIX C: the chip row is a plain [Row] inside [Modifier.horizontalScroll] (not a wrapping
  * [FlowRow]), so it scrolls instead of wrapping to a second line. Layout priority left to right:
  * label (fixed width), chips (intrinsic width, scroll once they exceed what's left), then the
@@ -1634,12 +1649,12 @@ private fun SeasonSelectorSection(
             // (Down from the pills, Up from the shelf) lands on the selected chip, never whichever
             // chip sits spatially nearest.
             modifier = Modifier
-                // The scroll container clips on its own axis, and the focus ring draws
-                // [SEASON_CHIP_RING_ROOM] outside the chip; room for it inside the clip, offset
-                // back out so the first chip still sits on the page margin.
+                // The scroll container clips on its own axis, and the focus lift/shadow draws
+                // outside the chip; reserve horizontal and vertical room inside the clip, offset
+                // back out horizontally so the first chip still sits on the page margin.
                 .offset(x = -SEASON_CHIP_RING_ROOM)
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = SEASON_CHIP_RING_ROOM)
+                .padding(horizontal = SEASON_CHIP_RING_ROOM, vertical = 6.dp)
                 .focusProperties {
                     // Yields during a programmatic restore ([memory.frozen] spans exactly that
                     // window): rule 1 (the chip the viewer left) must beat rule 2 there.
@@ -1669,7 +1684,7 @@ private fun SeasonSelectorSection(
                 ItemBoundaryLine(
                     items = summaryItems,
                     separator = " · ",
-                    style = CAST_HEADER_STYLE,
+                    style = EYEBROW_STYLE,
                     alignEnd = true,
                 )
             }
@@ -1677,12 +1692,10 @@ private fun SeasonSelectorSection(
     }
 }
 
-internal val SEASON_CHIP_MIN_WIDTH = 31.dp
+internal val SEASON_CHIP_MIN_WIDTH = 36.dp
 
-/** The focus ring's full reach outside a chip: [tv.jellybeam.ui.cards.focusRing]'s 3dp gap + 3dp
- * stroke.
- */
-private val SEASON_CHIP_RING_ROOM = 6.dp
+/** Reserves horizontal room for the lift in the scrolling chip row. */
+private val SEASON_CHIP_RING_ROOM = 5.dp
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1699,20 +1712,19 @@ private fun SeasonChip(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
     // docs/11 §12: All and unknown (flag off, Specials) are the plain chip.
     val fill = availability?.fill ?: SeasonFill.All
     val isNone = fill == SeasonFill.None
     val isSome = fill == SeasonFill.Some
     val background = when {
-        isNone -> if (isSelected) accent.accent.copy(alpha = SEASON_NONE_SELECTED_ALPHA) else Color.Transparent
-        isSome && isSelected -> accent.accentTankEmpty
-        isSelected -> accent.accent
-        else -> JellybeamTheme.Surface
+        isFocused -> JellybeamTheme.Panna
+        isSelected -> JellybeamTheme.GlassSelected
+        else -> JellybeamTheme.GlassSurface
     }
     val textColor = when {
-        isNone -> if (isSelected) JellybeamTheme.Panna else JellybeamTheme.SeasonNoneLabel
-        isSelected -> accent.onAccent
+        isFocused -> JellybeamTheme.Notte
+        isSelected -> JellybeamTheme.Panna
+        isNone -> JellybeamTheme.SeasonNoneLabel
         dimmed -> JellybeamTheme.Grigio
         else -> JellybeamTheme.Panna
     }
@@ -1720,22 +1732,16 @@ private fun SeasonChip(
         color = textColor,
         fontWeight = if (isNone && !isSelected) FontWeight.Medium else SEASON_CHIP_STYLE.fontWeight,
     )
-    val tankColor = if (isSelected) accent.accent else JellybeamTheme.SeasonSomeFilled
-    val borderColor = when {
-        isSome -> tankColor
-        else -> JellybeamTheme.Hairline
-    }
-    val dashColor = if (isSelected) accent.accentInk else JellybeamTheme.SeasonNoneDash
+    val tankColor = if (isFocused) JellybeamTheme.Notte.copy(alpha = 0.25f) else JellybeamTheme.GlassSelected
+    val dashColor = if (isFocused) JellybeamTheme.Notte.copy(alpha = 0.55f) else JellybeamTheme.SeasonNoneDash
 
-    // docs/15 §1.2 / docs/12 §0.4: a ring on an accent fill must be the sheen, or it vanishes into
-    // the fill.
-    Box(modifier = Modifier.focusRing(isFocused = isFocused, cornerRadius = 50.dp, color = if (isSelected) accent.accentSheen else accent.accentInk)) {
+    Box(modifier = Modifier.tvControlLift(isFocused, PILL_SHAPE)) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .focusKey(memory, key)
                 .widthIn(min = SEASON_CHIP_MIN_WIDTH)
-                .clip(RoundedCornerShape(50))
+                .clip(PILL_SHAPE)
                 .background(background)
                 // The marker is drawn, never laid out, so chip size is the same in every state.
                 .drawBehind {
@@ -1756,7 +1762,7 @@ private fun SeasonChip(
                         }
                     }
                 }
-                .let { if (isNone) it else it.border(1.dp, borderColor, RoundedCornerShape(50)) }
+                .let { if (isNone || isFocused) it else it.border(1.dp, JellybeamTheme.GlassBorder, PILL_SHAPE) }
                 .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
                 .let { if (bringIntoViewRequester != null) it.bringIntoViewRequester(bringIntoViewRequester) else it }
                 .clickable(interactionSource = interactionSource, indication = null, onClick = onSelect)
@@ -1768,7 +1774,6 @@ private fun SeasonChip(
 }
 
 private val SEASON_DASH = 3.dp
-private const val SEASON_NONE_SELECTED_ALPHA = 0.22f
 
 // docs/19 §1.5 FIX D: "slice before render", not clipping -- while the panel is open, a below-fold
 // LazyRow must show only whole cards. [CardWindow] is the sliced view a shelf renders;
@@ -1817,6 +1822,7 @@ internal fun <T> rememberCardWindow(
 @Composable
 private fun SeasonEpisodeShelf(
     episodes: List<Card>,
+    currentEpisodeId: String?,
     /** docs/15 §5: false while a season switch reads; entry is cancelled, so focus stays where it was. */
     enterable: Boolean,
     onOpenDetail: (Card) -> Unit,
@@ -1830,6 +1836,9 @@ private fun SeasonEpisodeShelf(
     val episodeImageWidth = remember(density) {
         CardFormatting.bucketedImageWidth(with(density) { EPISODE_CARD_WIDTH.roundToPx() })
     }
+    val episodeImageUrl = remember(episodeImageWidth) {
+        { itemId: String, kind: ImageKind, tag: String -> AppGraph.gateway.imageUrl(itemId, kind, tag, episodeImageWidth) }
+    }
 
     Box(modifier = modifier) {
         if (episodes.isNotEmpty()) {
@@ -1841,7 +1850,7 @@ private fun SeasonEpisodeShelf(
                 LazyRow(
                     state = listState,
                     horizontalArrangement = Arrangement.spacedBy(EPISODE_SHELF_GAP),
-                    contentPadding = PaddingValues(horizontal = PAGE_MARGIN),
+                    contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = DETAIL_SHELF_FOCUS_ROOM),
                     modifier = Modifier
                         .focusProperties { enter = { if (enterable) shelfEntry.target(memory, listState, window.items.size) else FocusRequester.Cancel } }
                         .focusGroup(),
@@ -1849,10 +1858,11 @@ private fun SeasonEpisodeShelf(
                     itemsIndexed(window.items, key = { _, episode -> episode.id }) { index, episode ->
                         val requester = shelfEntry.requester(index)
                         var isFocused by remember(episode.id) { mutableStateOf(false) }
-                        EpisodeGridCard(
+                        EpisodeShelfCard(
                             card = episode,
                             isFocused = isFocused,
-                            imageUrl = { itemId, kind, tag -> AppGraph.gateway.imageUrl(itemId, kind, tag, episodeImageWidth) },
+                            isCurrent = episode.id == currentEpisodeId,
+                            imageUrl = episodeImageUrl,
                             onClick = { onOpenDetail(episode) },
                             modifier = Modifier.focusKey(memory, "episode:${episode.id}").focusRequester(requester).onFocusChanged { focusState ->
                                 isFocused = focusState.isFocused
@@ -1904,7 +1914,7 @@ private fun MovieDetailScreen(
     // Keyed on the whole live [card], so a refreshed Card recomputes instead of staying stale.
     val primaryAction = remember(strings, card, sources.blockedLabel) {
         if (sources.blockedLabel != null) DetailFormatting.PrimaryAction.Unavailable(strings.get(sources.blockedLabel))
-        else if (card.itemType == "TvChannel") DetailFormatting.PrimaryAction.Playable("播放直播", card.id, false)
+        else if (card.itemType == "TvChannel") DetailFormatting.PrimaryAction.Playable(strings.get(R.string.detail_play_live), card.id, false)
         else DetailFormatting.resolvePrimaryAction(strings, card, null)
     }
     val hasPrimaryButton = DetailFormatting.primaryTakesFocus(primaryAction)
@@ -1968,6 +1978,7 @@ private fun MovieDetailScreen(
     // docs/23-detail-layout-rules.md Rule 2's full-synopsis panel.
     var synopsisOpen by remember(card.id) { mutableStateOf(false) }
     val synopsisScope = rememberCoroutineScope()
+    var sourceDetailsOpen by remember(card.id) { mutableStateOf(false) }
 
     // Same REFRESH-STEALS-FOCUS guard as [EpisodeDetailScreen] (docs/15 §3): a live refresh can
     // replace [card]/[castMembers]/[similar], both keyed rows, dropping the focused key with
@@ -2040,7 +2051,8 @@ private fun MovieDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(JellybeamTheme.Notte)
-                .verticalScroll(movieScrollState),
+                .verticalScroll(movieScrollState)
+                .latestBringIntoView(movieScrollState),
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 // Computed inline, not remembered, so a refreshed Card recomputes instead of
@@ -2111,15 +2123,15 @@ private fun MovieDetailScreen(
                                     onTrailer = viewModel::playPillTrailer,
                                     onPlayStarted = viewModel::cancelTrailerLookup,
                                 )
-                                SourceRow(sources, memory)
                                 OverviewBlock(
                                     text = DetailFormatting.overview(card, detail),
-                                    color = JellybeamTheme.Panna2,
+                                    color = JellybeamTheme.Panna,
                                     memory = memory,
                                     moreKey = OVERVIEW_MORE_KEY,
                                     onMore = { synopsisOpen = true },
                                 )
                                 CreditsRegion(strings, itemDetailLoaded, detail?.directors, detail?.writers, detail?.studios)
+                                SourceRow(sources, memory, onOpenDetails = { sourceDetailsOpen = true })
                             }
                         }
                     }
@@ -2197,6 +2209,11 @@ private fun MovieDetailScreen(
                 },
                 isTop = isTop,
             )
+        } else if (sourceDetailsOpen) {
+            SourceDetailsSheet(card.id, isTop) {
+                sourceDetailsOpen = false
+                synopsisScope.launch { memory.placeByKeys(listOf(SOURCE_DETAILS_KEY), focusGate) }
+            }
         }
         }
     }
@@ -2243,7 +2260,7 @@ private fun MovieMetadataRow(card: Card, detail: ItemDetail?, detailLoaded: Bool
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         metaLine?.let {
-            BasicText(text = it, style = MOVIE_META_STYLE)
+            BasicText(text = it, modifier = Modifier.align(Alignment.CenterVertically), style = DETAIL_META_LINE_STYLE)
         }
         when (chipsShow) {
             RegionShow.SKELETON -> {
@@ -2256,8 +2273,8 @@ private fun MovieMetadataRow(card: Card, detail: ItemDetail?, detailLoaded: Bool
                     alpha = fade.value
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
-                rating?.let { RatingBadge(it, fadeLayer) }
-                genres.forEach { GenreChip(it, fadeLayer) }
+                rating?.let { RatingBadge(it, fadeLayer.align(Alignment.CenterVertically)) }
+                genres.forEach { GenreChip(it, fadeLayer.align(Alignment.CenterVertically)) }
             }
             RegionShow.GONE -> Unit
         }
@@ -2266,8 +2283,8 @@ private fun MovieMetadataRow(card: Card, detail: ItemDetail?, detailLoaded: Bool
 
 @Composable
 private fun RatingBadge(rating: String, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.border(1.dp, JellybeamTheme.Hairline, RoundedCornerShape(2.dp)).padding(horizontal = 6.dp, vertical = 3.dp)) {
-        BasicText(text = rating, style = RATING_BADGE_STYLE)
+    Box(modifier = modifier.background(JellybeamTheme.GlassSelected, PILL_SHAPE).padding(horizontal = 10.dp, vertical = GENRE_CHIP_VPAD)) {
+        BasicText(text = rating, style = GENRE_CHIP_STYLE)
     }
 }
 
@@ -2275,9 +2292,8 @@ private fun RatingBadge(rating: String, modifier: Modifier = Modifier) {
 private fun GenreChip(name: String, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(JellybeamTheme.Surface.copy(alpha = 0.9f))
-            .border(1.dp, JellybeamTheme.Hairline, RoundedCornerShape(50))
+            .background(JellybeamTheme.GlassSurface, PILL_SHAPE)
+            .border(1.dp, JellybeamTheme.GlassBorder, PILL_SHAPE)
             .padding(horizontal = 10.dp, vertical = GENRE_CHIP_VPAD),
     ) {
         BasicText(text = name, style = GENRE_CHIP_STYLE)
@@ -2301,9 +2317,10 @@ private fun MovieActionRow(
     onPlayStarted: () -> Unit,
 ) {
     val context = LocalContext.current
-    Row(
+    FlowRow(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         if (action != DetailFormatting.PrimaryAction.None) {
             val label = when (action) {
@@ -2367,7 +2384,7 @@ internal fun OverviewBlock(text: String?, color: Color, memory: FocusMemory, mor
             maxLines = 4,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { clamped = it.hasVisualOverflow },
-            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = color, fontSize = 12.5.sp, lineHeight = 19.sp),
+            style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Normal, color = color, fontSize = TvDesign.Body, lineHeight = 23.sp),
         )
         if (clamped) {
             MoreStop(memory = memory, moreKey = moreKey, onMore = onMore)
@@ -2381,19 +2398,13 @@ internal fun OverviewBlock(text: String?, color: Color, memory: FocusMemory, mor
 private fun MoreStop(memory: FocusMemory, moreKey: String, onMore: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
-    Box(
-        modifier = Modifier
-            .focusKey(memory, moreKey)
-            .focusRing(isFocused = isFocused, cornerRadius = 4.dp, color = accent.accentInk)
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onMore)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-    ) {
-        BasicText(
-            text = stringResource(R.string.detail_more),
-            style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Grigio, fontSize = 9.sp, letterSpacing = (-0.02).em),
-        )
-    }
+    Pill(
+        label = stringResource(R.string.detail_more),
+        focused = isFocused,
+        metrics = PillMetrics(30.dp, 12.dp, 0.dp, 0.dp, TvDesign.Caption),
+        modifier = Modifier.focusKey(memory, moreKey),
+        action = Modifier.clickable(interactionSource = interactionSource, indication = null, onClick = onMore),
+    )
 }
 
 /**
@@ -2532,7 +2543,8 @@ internal fun SynopsisPanel(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(JellybeamTheme.Notte.copy(alpha = 0.88f))
+            .background(JellybeamTheme.Notte.copy(alpha = 0.72f))
+            .padding(horizontal = TvDesign.SafeHorizontal, vertical = TvDesign.SafeVertical)
             .focusRequester(requester)
             .focusable()
             .onPreviewKeyEvent { event ->
@@ -2547,26 +2559,26 @@ internal fun SynopsisPanel(
     ) {
         Column(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(start = 40.dp, top = 42.dp)
-                .width(620.dp),
+                .align(Alignment.Center)
+                .width(620.dp)
+                .detailFrostedPanel()
+                .padding(26.dp),
         ) {
             BasicText(
                 text = title,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.SemiBold, color = JellybeamTheme.Panna, fontSize = 18.sp),
+                style = DETAIL_TITLE_STYLE.copy(fontSize = TvDesign.Title, lineHeight = 31.sp),
             )
             Box(modifier = Modifier.height(14.dp))
             Column(
                 modifier = Modifier
                     .weight(1f, fill = false)
-                    .verticalScroll(scrollState)
-                    .padding(bottom = 40.dp),
+                    .verticalScroll(scrollState),
             ) {
                 BasicText(
                     text = overview,
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 13.sp, lineHeight = 20.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Body, lineHeight = 24.sp),
                 )
             }
         }
@@ -2576,7 +2588,7 @@ internal fun SynopsisPanel(
 /** docs/23: Series and Episode pages share one structure, so their content starts at one inset. */
 private val DETAIL_CONTENT_TOP = 48.dp
 
-private const val DETAIL_BACKDROP_WIDTH_PX = 960u
+private const val DETAIL_BACKDROP_WIDTH_PX = 1280u
 
 /**
  * The full-bleed backdrop image every screen above uses. [CardArtImage]'s no-art fallback
@@ -2590,18 +2602,21 @@ internal fun DetailBackdropImage(card: Card, artSource: ArtSource, height: Dp, m
         // A fixed 960 px rendition, not the full-width bucket: the left third sits under a
         // near-opaque scrim, so the extra pixels buy nothing but decode time.
         val widthPx = DETAIL_BACKDROP_WIDTH_PX
+        val backdropImageUrl = remember(widthPx) {
+            { itemId: String, kind: ImageKind, tag: String ->
+                // docs/10-perf-logging.md `detail.backdrop`: arms on the exact URL this
+                // request will resolve to, so its own successful Coil decode -- reported
+                // globally by PerfImageEventListener -- fires the mark.
+                AppGraph.gateway.imageUrl(itemId, kind, tag, widthPx)
+                    ?.also { PerfLog.armDetailImageMark("detail.backdrop", it) }
+            }
+        }
         if (artSource == ArtSource.None) {
             Box(modifier = Modifier.fillMaxSize().background(JellybeamTheme.SurfacePanel))
         } else {
             CardArtImage(
                 source = artSource,
-                imageUrl = { itemId, kind, tag ->
-                    // docs/10-perf-logging.md `detail.backdrop`: arms on the exact URL this
-                    // request will resolve to, so its own successful Coil decode -- reported
-                    // globally by PerfImageEventListener -- fires the mark.
-                    AppGraph.gateway.imageUrl(itemId, kind, tag, widthPx)
-                        ?.also { PerfLog.armDetailImageMark("detail.backdrop", it) }
-                },
+                imageUrl = backdropImageUrl,
                 itemName = card.name,
                 contentAlpha = if (card.isVirtual) 0.4f else 1f,
                 blurhash = card.blurhash,
@@ -2623,6 +2638,14 @@ private fun HeroPoster(card: Card, modifier: Modifier = Modifier) {
     val artSource = DetailFormatting.heroPosterArtSource(card)
     val density = LocalDensity.current
     val posterWidthPx = remember(density) { CardFormatting.bucketedImageWidth(with(density) { HERO_POSTER_WIDTH.roundToPx() }) }
+    val posterImageUrl = remember(posterWidthPx) {
+        { itemId: String, kind: ImageKind, tag: String ->
+            // docs/10-perf-logging.md `detail.poster`: same arm-by-URL shape as
+            // [DetailBackdropImage]'s `detail.backdrop`.
+            AppGraph.gateway.imageUrl(itemId, kind, tag, posterWidthPx)
+                ?.also { PerfLog.armDetailImageMark("detail.poster", it) }
+        }
+    }
     // Home's POSTER shelf and the library grid both request this item's poster at the shared 240
     // bucket (docs/07 §1); reusing that URL as a memory-cache key shows the already-resident
     // bitmap immediately instead of a blurhash while the sharper 360 rendition loads in.
@@ -2642,12 +2665,7 @@ private fun HeroPoster(card: Card, modifier: Modifier = Modifier) {
         } else {
             CardArtImage(
                 source = artSource,
-                imageUrl = { itemId, kind, tag ->
-                    // docs/10-perf-logging.md `detail.poster`: same arm-by-URL shape as
-                    // [DetailBackdropImage]'s `detail.backdrop`.
-                    AppGraph.gateway.imageUrl(itemId, kind, tag, posterWidthPx)
-                        ?.also { PerfLog.armDetailImageMark("detail.poster", it) }
-                },
+                imageUrl = posterImageUrl,
                 itemName = card.name,
                 contentAlpha = 1f,
                 blurhash = card.blurhash,
@@ -2689,11 +2707,9 @@ private fun MovieEyebrowRegion(
 /** One-line eyebrow: library name (shrinks and ellipsizes first), then each status part behind a Hairline `│` with 7dp each side. */
 @Composable
 private fun EyebrowParts(parts: List<EyebrowPart>) {
-    val ink = LocalAccent.current.accentInk
     Row(verticalAlignment = Alignment.CenterVertically) {
         parts.forEachIndexed { index, part ->
             if (index > 0) {
-                // A drawn rule, not a `│` glyph: the mono font lacks it and the fallback is taller.
                 Box(
                     modifier = Modifier
                         .padding(horizontal = EYEBROW_DIVIDER_GAP)
@@ -2707,7 +2723,7 @@ private fun EyebrowParts(parts: List<EyebrowPart>) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = if (isLibrary) Modifier.weight(1f, fill = false) else Modifier,
-                style = EYEBROW_STYLE.copy(color = if (isLibrary) ink else JellybeamTheme.Panna2),
+                style = if (isLibrary) GENRE_CHIP_STYLE else EYEBROW_STYLE,
             )
         }
     }
@@ -2723,31 +2739,30 @@ internal fun EyebrowText(text: String, modifier: Modifier = Modifier) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
-        style = EYEBROW_STYLE.copy(color = LocalAccent.current.accentInk),
+        style = EYEBROW_STYLE,
     )
 }
 
-/** A resumable item's progress bar + mono "{n}m left" label. */
+/** A resumable item's progress bar and remaining time. */
 @Composable
 private fun ResumeProgressRow(fraction: Float, remainingLabel: String?) {
-    val accent = LocalAccent.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             modifier = Modifier
                 .width(220.dp)
                 .height(4.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(accent.progressTrack),
+                .background(JellybeamTheme.GlassSelected),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(fraction.coerceIn(0f, 1f))
                     .fillMaxHeight()
-                    .background(accent.accentInk),
+                    .background(JellybeamTheme.Panna),
             )
         }
         remainingLabel?.let {
-            BasicText(text = it, style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = 11.sp))
+            BasicText(text = it, style = EYEBROW_STYLE)
         }
     }
 }
@@ -2761,91 +2776,92 @@ internal fun PrimaryPillButton(
     key: String,
     focusRequester: FocusRequester? = null,
     preloadItemId: String? = null,
-    /** `false` draws the outlined secondary pill: filled only while focused (docs/19 §1.3's Trailer). */
+    /** `false` draws the compact glass secondary action (docs/19 §1.3's Trailer). */
     primary: Boolean = true,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
-    val filled = enabled && (primary || isFocused)
+    val focused = enabled && isFocused
+    var pressed by remember { mutableStateOf(false) }
+    if (!focused && pressed) pressed = false
+    val fill = when {
+        focused -> JellybeamTheme.Panna
+        enabled && primary -> JellybeamTheme.GlassSelected
+        else -> JellybeamTheme.GlassSurface
+    }
+    val ink = when {
+        focused -> JellybeamTheme.Notte
+        enabled -> JellybeamTheme.Panna
+        else -> JellybeamTheme.Panna2
+    }
+    val borderColor = if (enabled && primary) JellybeamTheme.HairlineStrong else JellybeamTheme.GlassBorder
+    val height = if (primary) ACTION_BUTTON_HEIGHT else SECONDARY_ACTION_HEIGHT
 
-    Box(modifier = Modifier.focusRing(isFocused = enabled && isFocused, cornerRadius = ACTION_BUTTON_HEIGHT / 2, color = if (enabled) accent.accentSheen else accent.accentInk)) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .focusKey(memory, key)
-                .heightIn(min = ACTION_BUTTON_HEIGHT)
-                .widthIn(min = ACTION_BUTTON_MIN_WIDTH)
-                .clip(RoundedCornerShape(50))
-                .background(if (filled) accent.accent else if (enabled) Color.Transparent else JellybeamTheme.Surface)
-                .let { if (enabled && !filled) it.border(1.dp, JellybeamTheme.Hairline, RoundedCornerShape(50)) else it }
-                .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
-                .onFocusChanged { focusState ->
-                    preloadItemId?.let { itemId ->
-                        if (enabled && focusState.isFocused) {
-                            PreloadOnDwell.default.onPlayableActionFocused(itemId)
-                        } else {
-                            PreloadOnDwell.default.onCardUnfocused(itemId)
-                        }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        modifier = Modifier
+            .focusKey(memory, key)
+            .heightIn(min = height)
+            .widthIn(min = if (primary) ACTION_BUTTON_MIN_WIDTH else 0.dp)
+            .let { if (enabled) it.tvPressTracker(onPressedChange = { p -> pressed = p }) else it }
+            .tvControlLift(focused, PILL_SHAPE, pressed = pressed)
+            .background(fill, PILL_SHAPE)
+            .let { if (!focused) it.border(1.dp, borderColor, PILL_SHAPE) else it }
+            .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
+            .onFocusChanged { focusState ->
+                preloadItemId?.let { itemId ->
+                    if (enabled && focusState.isFocused) {
+                        PreloadOnDwell.default.onPlayableActionFocused(itemId)
+                    } else {
+                        PreloadOnDwell.default.onCardUnfocused(itemId)
                     }
                 }
-                .clickable(interactionSource = interactionSource, indication = null, enabled = enabled, onClick = onClick)
-                .padding(horizontal = ACTION_BUTTON_HPADDING),
-        ) {
-            BasicText(
-                text = label,
-                style = TextStyle(
-                    fontFamily = JellybeamTheme.Archivo,
-                    fontWeight = FontWeight.SemiBold,
-                    color = when {
-                        filled -> accent.onAccent
-                        enabled -> JellybeamTheme.Panna
-                        else -> JellybeamTheme.Grigio
-                    },
-                    fontSize = 15.sp,
-                ),
-            )
-        }
+            }
+            .clickable(interactionSource = interactionSource, indication = null, enabled = enabled, onClick = onClick)
+            .padding(horizontal = if (primary) ACTION_BUTTON_HPADDING else 15.dp, vertical = 4.dp),
+    ) {
+        if (enabled && primary) GlyphIcon(PlayGlyph, ink, 17.dp)
+        BasicText(
+            text = label,
+            maxLines = if (enabled) 1 else 2,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                fontFamily = JellybeamTheme.Archivo,
+                fontWeight = if (primary) FontWeight.Bold else FontWeight.SemiBold,
+                color = ink,
+                fontSize = if (primary) TvDesign.Body else TvDesign.Caption,
+            ),
+        )
     }
 }
 
-/** [DetailFormatting.SpecWeight]'s tier colors -- one place, so a call site never picks. */
-private fun specWeightColor(weight: DetailFormatting.SpecWeight, bestInClass: Color): Color = when (weight) {
-    DetailFormatting.SpecWeight.BASELINE -> JellybeamTheme.Grigio
-    DetailFormatting.SpecWeight.NOTABLE -> JellybeamTheme.Panna
-    DetailFormatting.SpecWeight.BEST_IN_CLASS -> bestInClass
+private fun specWeightColor(weight: DetailFormatting.SpecWeight): Color = when (weight) {
+    DetailFormatting.SpecWeight.BASELINE -> JellybeamTheme.Panna2
+    DetailFormatting.SpecWeight.NOTABLE, DetailFormatting.SpecWeight.BEST_IN_CLASS -> JellybeamTheme.Panna
     DetailFormatting.SpecWeight.WARNING -> JellybeamTheme.Ambra
 }
 
 /**
- * §2 item 4 / §4 item 7's spec strip: one non-wrapping pill of Martian Mono values, each
- * colored by its [DetailFormatting.SpecWeight]. [fields] is [DetailFormatting.specCapsuleFields]'s
- * answer; callers compose this only when it is non-empty. docs/23-detail-layout-rules.md Rule 4:
- * an outlined capsule, not filled.
+ * §2 item 4 / §4 item 7's spec strip keeps each media field together when the panel narrows the page.
  */
 @Composable
 private fun SpecStripRow(fields: List<DetailFormatting.SpecField>, modifier: Modifier = Modifier) {
-    val accent = LocalAccent.current
     FlowRow(
         modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .border(1.dp, JellybeamTheme.Hairline, RoundedCornerShape(50))
+            .background(JellybeamTheme.GlassSurface, UP_NEXT_PANEL_SHAPE)
+            .border(1.dp, JellybeamTheme.GlassBorder, UP_NEXT_PANEL_SHAPE)
             .padding(horizontal = SPEC_PILL_HPAD, vertical = SPEC_PILL_VPAD),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        fields.forEachIndexed { index, field ->
-            Row {
-                if (index > 0) {
-                    BasicText(
-                        text = BOX_SEPARATOR,
-                        style = SPEC_TEXT_STYLE.copy(color = JellybeamTheme.Hairline),
-                    )
-                }
-                BasicText(
-                    text = field.value,
-                    style = SPEC_TEXT_STYLE.copy(color = specWeightColor(field.weight, accent.accentInk)),
-                )
-            }
+        fields.forEach { field ->
+            BasicText(
+                text = field.value,
+                style = SPEC_TEXT_STYLE.copy(color = specWeightColor(field.weight)),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -2856,8 +2872,8 @@ private val EDGE_FADE_RIGHT_BRUSH = androidx.compose.ui.graphics.Brush.horizonta
 
 @Composable
 internal fun EdgeFadedLazyRow(listState: LazyListState, height: Dp, content: @Composable () -> Unit) {
-    val showLeftFade by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
-    val showRightFade by remember { derivedStateOf { listState.canScrollForward } }
+    val showLeftFade by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
+    val showRightFade by remember(listState) { derivedStateOf { listState.canScrollForward } }
 
     Box(modifier = Modifier.fillMaxWidth()) {
         content()
@@ -2877,7 +2893,7 @@ internal fun SectionHeader(textRes: Int) {
     BasicText(
         text = stringResource(textRes),
         modifier = Modifier.padding(start = PAGE_MARGIN),
-        style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.SemiBold, color = JellybeamTheme.Panna, fontSize = 20.sp),
+        style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.SemiBold, color = JellybeamTheme.Panna, fontSize = TvDesign.Section),
     )
 }
 
@@ -2918,8 +2934,16 @@ private fun CastRow(
     val roleLineHeight = lines.of(CAST_ROLE_STYLE)
     // The row's own height (docs/23 Rule 5): the edge fades are sized to it, so showing one can
     // never make the row taller than its skeleton.
-    val rowHeight = CAST_AVATAR_SIZE + CAST_NAME_GAP + lines.of(CAST_NAME_STYLE) +
+    val rowHeight = DETAIL_SHELF_FOCUS_ROOM * 2 + CAST_AVATAR_SIZE + CAST_NAME_GAP + lines.of(CAST_NAME_STYLE) +
         if (showRole) CAST_ROLE_GAP + roleLineHeight else 0.dp
+    val density = LocalDensity.current
+    val avatarWidthPx = remember(density) { CardFormatting.bucketedImageWidth(with(density) { CAST_AVATAR_SIZE.roundToPx() }) }
+    val avatarImageUrl = remember(avatarWidthPx) {
+        { itemId: String, kind: ImageKind, tag: String ->
+            AppGraph.gateway.imageUrl(itemId, kind, tag, avatarWidthPx)
+                ?.also { PerfLog.armDetailImageMarkMember("detail.castArt", it) }
+        }
+    }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(CAST_HEADER_GAP)) {
         if (showHeader) {
@@ -2937,7 +2961,7 @@ private fun CastRow(
                 LazyRow(
                     state = listState,
                     horizontalArrangement = Arrangement.spacedBy(CAST_ROW_GAP),
-                    contentPadding = PaddingValues(horizontal = PAGE_MARGIN),
+                    contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = DETAIL_SHELF_FOCUS_ROOM),
                     modifier = Modifier
                         .focusProperties { enter = { shelfEntry.target(memory, listState, window.items.size) } }
                         .focusGroup(),
@@ -2946,6 +2970,7 @@ private fun CastRow(
                         val requester = shelfEntry.requester(index)
                         CastPortrait(
                             person = person,
+                            imageUrl = avatarImageUrl,
                             memory = memory,
                             key = "person:${person.id}",
                             showRole = showRole,
@@ -2963,6 +2988,7 @@ private fun CastRow(
 @Composable
 private fun CastPortrait(
     person: PersonInfo,
+    imageUrl: (itemId: String, kind: ImageKind, tag: String) -> String?,
     memory: FocusMemory,
     key: String,
     showRole: Boolean,
@@ -2972,7 +2998,6 @@ private fun CastPortrait(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
 
     // The whole card is the focus target (the ring still draws on the portrait): the shelf scroll
     // rule pins the focused node's leading edge at the page margin, and a centered portrait would
@@ -2985,24 +3010,31 @@ private fun CastPortrait(
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val density = LocalDensity.current
-        val avatarWidthPx = remember(density) { CardFormatting.bucketedImageWidth(with(density) { CAST_AVATAR_SIZE.roundToPx() }) }
         Box(
             modifier = Modifier
                 .size(CAST_AVATAR_SIZE)
-                .focusRing(isFocused = isFocused, cornerRadius = CAST_AVATAR_SIZE / 2, color = accent.accentInk)
-                .clip(CircleShape),
+                .tvControlLift(isFocused, CircleShape)
+                .focusRing(
+                    isFocused = isFocused,
+                    cornerRadius = CAST_AVATAR_SIZE / 2,
+                    color = TvDesign.FocusRingColor,
+                    width = TvDesign.FocusRingWidth,
+                ),
         ) {
-            CardArtImage(
-                source = ArtSource.Own(person.id!!, person.primaryImageTag!!, ImageKind.PRIMARY),
-                imageUrl = { itemId, kind, tag ->
-                    AppGraph.gateway.imageUrl(itemId, kind, tag, avatarWidthPx)
-                        ?.also { PerfLog.armDetailImageMarkMember("detail.castArt", it) }
-                },
-                itemName = person.name.orEmpty(),
-                contentAlpha = 1f,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(JellybeamTheme.SurfaceRaised),
+            ) {
+                CardArtImage(
+                    source = ArtSource.Own(person.id!!, person.primaryImageTag!!, ImageKind.PRIMARY),
+                    imageUrl = imageUrl,
+                    itemName = person.name.orEmpty(),
+                    contentAlpha = 1f,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         Box(modifier = Modifier.height(CAST_NAME_GAP))
         BasicText(
@@ -3051,6 +3083,9 @@ private fun SimilarRow(
     if (items.isEmpty()) return
     val density = LocalDensity.current
     val posterWidthPx = remember(density) { CardFormatting.bucketedImageWidth(with(density) { POSTER_CELL_WIDTH.roundToPx() }) }
+    val posterImageUrl = remember(posterWidthPx) {
+        { itemId: String, kind: ImageKind, tag: String -> AppGraph.gateway.imageUrl(itemId, kind, tag, posterWidthPx) }
+    }
     // FIX D: whole poster cards only while the panel is open.
     val window = rememberCardWindow(items, listState, contentWidth, POSTER_CELL_WIDTH, SIMILAR_CARD_GAP, active)
 
@@ -3059,13 +3094,17 @@ private fun SimilarRow(
         // Shelf scroll rule, same reason as [CastRow].
         EdgeFadedLazyRow(listState = listState, height = SIMILAR_ROW_FADE_HEIGHT) {
             CompositionLocalProvider(LocalBringIntoViewSpec provides rememberShelfBringIntoViewSpec(startMargin = PAGE_MARGIN)) {
-                LazyRow(state = listState, horizontalArrangement = Arrangement.spacedBy(SIMILAR_CARD_GAP), contentPadding = PaddingValues(horizontal = PAGE_MARGIN)) {
+                LazyRow(
+                    state = listState,
+                    horizontalArrangement = Arrangement.spacedBy(SIMILAR_CARD_GAP),
+                    contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = DETAIL_SHELF_FOCUS_ROOM),
+                ) {
                     itemsIndexed(window.items, key = { _, similarCard -> similarCard.id }) { _, item ->
                         var isFocused by remember(item.id) { mutableStateOf(false) }
                         PosterCard(
                             card = item,
                             isFocused = isFocused,
-                            imageUrl = { itemId, kind, tag -> AppGraph.gateway.imageUrl(itemId, kind, tag, posterWidthPx) },
+                            imageUrl = posterImageUrl,
                             onClick = { onOpenDetail(item) },
                             modifier = Modifier.focusKey(memory, "similar:${item.id}").onFocusChanged { isFocused = it.isFocused },
                         )

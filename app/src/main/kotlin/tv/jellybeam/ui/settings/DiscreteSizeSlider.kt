@@ -1,6 +1,8 @@
 package tv.jellybeam.ui.settings
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,9 +42,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
+import tv.jellybeam.TvDesign
 import tv.jellybeam.ui.cards.focusRing
+import tv.jellybeam.ui.common.tvControlLift
 import tv.jellybeam.ui.focus.focusKey
+
+private val SLIDER_SHAPE = RoundedCornerShape(TvDesign.ControlRadius)
 
 /** Each D-pad press or tick advances one preset even when adjacent sizes differ by many MiB. */
 @Composable
@@ -56,13 +62,15 @@ internal fun DiscreteSizeSlider(
 ) {
     val index = options.indexOf(selected).coerceAtLeast(0)
     var keyStep by remember(index) { mutableIntStateOf(index) }
-    val accent = LocalAccent.current.accentInk
     val memory = LocalSettingsFocusMemory.current
     val pane = LocalSettingsPaneEntryKey.current
     val rail = LocalSettingsRailEntry.current
     var focused by remember { mutableStateOf(false) }
     val select by rememberUpdatedState(onSelect)
     val selectedStep by rememberUpdatedState(index)
+    val trackInactive = if (focused) JellybeamTheme.HairlineStrong else JellybeamTheme.Hairline
+    val activeColor = if (focused) JellybeamTheme.Panna else JellybeamTheme.Panna2
+    val thumbColor = JellybeamTheme.Panna
     ChipFieldRow(label, description, key) {
         Row(
             Modifier.fillMaxWidth()
@@ -97,8 +105,11 @@ internal fun DiscreteSizeSlider(
                     }
                 }
                 .focusable()
-                .focusRing(focused, cornerRadius = 8.dp, color = accent)
-                .padding(horizontal = 10.dp),
+                .tvControlLift(focused, SLIDER_SHAPE)
+                .background(if (focused) JellybeamTheme.GlassSelected else JellybeamTheme.GlassSurface, SLIDER_SHAPE)
+                .border(1.dp, if (focused) TvDesign.FocusRingColor else JellybeamTheme.GlassBorder, SLIDER_SHAPE)
+                .focusRing(focused, cornerRadius = TvDesign.ControlRadius, color = TvDesign.FocusRingColor)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Canvas(
@@ -125,20 +136,20 @@ internal fun DiscreteSizeSlider(
                     }
                 },
             ) {
-                val inset = 6.dp.toPx()
+                val inset = 7.dp.toPx()
                 val start = Offset(inset, center.y)
                 val end = Offset((size.width - inset).coerceAtLeast(inset), center.y)
                 fun tick(i: Int) = Offset(start.x + (end.x - start.x) * i / options.lastIndex, center.y)
-                drawLine(JellybeamTheme.Hairline, start, end, 3.dp.toPx(), StrokeCap.Round)
-                drawLine(accent, start, tick(index), 3.dp.toPx(), StrokeCap.Round)
-                for (i in options.indices) drawCircle(if (i <= index) accent else JellybeamTheme.Grigio, 1.5.dp.toPx(), tick(i))
-                drawCircle(accent, inset, tick(index))
+                drawLine(trackInactive, start, end, 3.dp.toPx(), StrokeCap.Round)
+                drawLine(activeColor, start, tick(index), 3.dp.toPx(), StrokeCap.Round)
+                for (i in options.indices) drawCircle(if (i <= index) activeColor else JellybeamTheme.Grigio, 1.5.dp.toPx(), tick(i))
+                drawCircle(thumbColor, inset, tick(index))
             }
             BasicText(
                 text = valueLabel,
                 modifier = Modifier.widthIn(min = 76.dp),
                 maxLines = 1,
-                style = rowLabelStyle().copy(textAlign = TextAlign.End),
+                style = rowLabelStyle(if (focused) JellybeamTheme.Panna else JellybeamTheme.Panna2).copy(textAlign = TextAlign.End),
             )
         }
     }

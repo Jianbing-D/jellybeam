@@ -1008,3 +1008,18 @@ The private TV build uses horizontal glass navigation on Home and main browse pa
 When the server provides country collections marked “ · 直播频道”, Live TV opens a country poster grid. Selecting a country opens its channel grid, and the separate Collections library is hidden.
 
 Movie and episode pages show the selected physical copy’s details inline below the source selector. Stream properties come from the corresponding Jellyfin item. Separately labeled filename tags and the original basename help identify editions, including cloud STRM files.
+
+### TV presentation and coverage
+
+The TV client uses a dark neutral canvas, system sans-serif text, Liquid Glass floating chrome with directional specular rims, softly shaded artwork with specular focus sheen and baked drop shadows, and high-contrast focus with tactile press feedback, edge-boundary nudges, and optional D-pad navigation sounds (configurable under Settings -> Appearance). Backdrop and player OSD scrims are pre-baked with dithering, opaque artwork transitions dissolve without mid-fade dimming, and vertical scrolling panels cancel stale focus-scroll animations. The branded Jellybeam wordmark and the user's chosen accent remain. The shared dimensions are in `TvDesign`. Content comes from the active Jellyfin server.
+
+| Surface | Screens and states |
+| --- | --- |
+| Browse | Classic Home, QuickView, library grids, country and channel grids, sort and filter panels, search input and results |
+| Catalog | Movie, series, season, episode, collection and person detail, source selection, action menus, trailers |
+| Discover | Landing, grid, search, detail, person, requests and request confirmation |
+| Playback | Video, live channel, controls, scrub target, tracks, subtitles, playback errors and end-of-playback actions |
+| Music and groups | Library, artists, albums, songs, playlists, queue, now playing, ambient and visualizer views, Watch Together lobby |
+| System | Launch, sign-in, server and account selection, lock gate, settings sections, update and report dialogs, empty and offline states |
+
+The design baseline is the tvOS 26 living-room experience. [Designing for tvOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-tvos) informs focus and legibility. [Materials](https://developer.apple.com/design/human-interface-guidelines/materials) informs control contrast over artwork. [Apple TV playback controls](https://support.apple.com/guide/tv/control-video-playback-atvb7944597f/26/tvos/26) inform the player hierarchy.

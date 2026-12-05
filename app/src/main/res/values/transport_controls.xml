@@ -1,0 +1,14 @@
+<resources>
+    <string name="transport_previous">Previous episode</string>
+    <string name="transport_pause">Pause</string>
+    <string name="transport_play">Play</string>
+    <string name="transport_next">Next episode</string>
+    <string name="transport_speed">Playback speed</string>
+    <string name="transport_tracks">Audio and subtitles</string>
+    <string name="transport_chapters">Chapters</string>
+    <string name="transport_info">Library information</string>
+    <string name="transport_stats">Playback statistics</string>
+    <string name="transport_live">Live</string>
+    <string name="transport_live_connecting">Connecting…</string>
+    <string name="transport_live_failed">Channel unavailable. Press Back to choose another channel.</string>
+</resources>

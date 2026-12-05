@@ -1,7 +1,9 @@
 package tv.jellybeam.ui.detail
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -11,13 +13,20 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import tv.jellybeam.AppGraph
+import tv.jellybeam.TvDesign
 import tv.jellybeam.data.SourceDetails
 import tv.jellybeam.R
 import tv.jellybeam.data.runCatchingCancellable
+import tv.jellybeam.ui.common.Pill
+import tv.jellybeam.ui.common.PillMetrics
 import tv.jellybeam.ui.focus.FocusMemory
+import tv.jellybeam.ui.focus.focusKey
 import uniffi.jellybeam_core.Card
 
 internal data class PhysicalSource(val card: Card, val label: String, val unavailable: Boolean)
@@ -70,52 +79,97 @@ internal fun rememberPhysicalSources(entry: Card, isTop: Boolean): PhysicalSourc
 }
 
 @Composable
-internal fun SourceRow(sources: PhysicalSources, memory: FocusMemory) {
+internal fun SourceRow(sources: PhysicalSources, memory: FocusMemory, onOpenDetails: () -> Unit) {
     val entry = sources.selectedCard
-    if (entry.itemType !in setOf("Movie", "Episode")) return
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (entry.itemType != "Movie" && entry.itemType != "Episode") return
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
         val only = sources.choices.singleOrNull()
         if (only != null) {
             val label = if (only.unavailable) stringResource(R.string.media_source_unavailable_label, only.label) else only.label
-            BasicText(stringResource(R.string.media_source_single, label), style = DETAIL_META_LINE_STYLE)
+            BasicText(stringResource(R.string.media_source_single, label), style = EYEBROW_STYLE)
         } else if (sources.choices.isNotEmpty()) {
-            BasicText(stringResource(R.string.media_source_label), style = DETAIL_META_LINE_STYLE)
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            if (sources.choices.size > 1) for (choice in sources.choices) key(choice.card.id) {
+            BasicText(stringResource(R.string.media_source_label), style = EYEBROW_STYLE)
+            for (choice in sources.choices) key(choice.card.id) {
                 val selected = choice.card.id == entry.id
-                PrimaryPillButton(
-                    label = when {
-                        choice.unavailable -> stringResource(R.string.media_source_unavailable_label, choice.label)
-                        selected -> stringResource(R.string.media_source_selected, choice.label)
-                        else -> choice.label
-                    },
-                    enabled = !choice.unavailable, onClick = { sources.select(choice.card) },
-                    memory = memory, key = "source:${choice.card.id}", primary = selected,
+                val availabilityLabel = if (choice.unavailable) {
+                    stringResource(R.string.media_source_unavailable_label, choice.label)
+                } else {
+                    choice.label
+                }
+                SourcePill(
+                    label = if (selected) stringResource(R.string.media_source_selected, availabilityLabel) else availabilityLabel,
+                    enabled = !choice.unavailable,
+                    selected = selected,
+                    memory = memory,
+                    focusId = "source:${choice.card.id}",
+                    onClick = { sources.select(choice.card) },
                 )
             }
         }
-        key(entry.id) { SelectedSourceDetails(entry.id) }
+        SourcePill(
+            label = stringResource(R.string.media_source_details),
+            enabled = true,
+            selected = false,
+            memory = memory,
+            focusId = SOURCE_DETAILS_KEY,
+            onClick = onOpenDetails,
+        )
     }
 }
 
+internal const val SOURCE_DETAILS_KEY = "sources:details"
+private val SOURCE_PILL_METRICS = PillMetrics(32.dp, 12.dp, 0.dp, 0.dp, TvDesign.Caption)
+
 @Composable
-private fun SelectedSourceDetails(id: String) {
-    var data by remember { mutableStateOf<SourceDetails?>(null) }
-    var loading by remember { mutableStateOf(true) }
+private fun SourcePill(
+    label: String,
+    enabled: Boolean,
+    selected: Boolean,
+    memory: FocusMemory,
+    focusId: String,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    Pill(
+        label = label,
+        focused = focused,
+        selected = selected,
+        dim = !enabled,
+        metrics = SOURCE_PILL_METRICS,
+        modifier = if (enabled) Modifier.focusKey(memory, focusId) else Modifier,
+        action = Modifier.clickable(interactionSource = interactionSource, indication = null, enabled = enabled, onClick = onClick),
+        weight = FontWeight.Medium,
+    )
+}
+
+@Composable
+internal fun SourceDetailsSheet(id: String, isTop: Boolean, onClose: () -> Unit) {
+    var data by remember(id) { mutableStateOf<SourceDetails?>(null) }
+    var loading by remember(id) { mutableStateOf(true) }
     LaunchedEffect(id) {
         data = runCatchingCancellable { AppGraph.gateway.mediaSourceDetails(listOf(id))[id] }.getOrNull()
         loading = false
     }
     val details = data
-    if (!details?.streams.isNullOrEmpty()) BasicText(details!!.streams.joinToString(" · "), style = DETAIL_META_LINE_STYLE)
-    if (!details?.filenameTags.isNullOrEmpty()) BasicText(
-        stringResource(R.string.media_source_filename_tags, details!!.filenameTags.joinToString(" · ")),
-        style = DETAIL_META_LINE_STYLE,
+    val sections = listOfNotNull(
+        details?.streams?.takeIf { it.isNotEmpty() }?.joinToString(" · "),
+        details?.filenameTags?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.media_source_filename_tags, it.joinToString(" · ")) },
+        details?.filename,
     )
-    details?.filename?.let { BasicText(it, style = DETAIL_META_LINE_STYLE) }
-    if (loading || (details?.streams.isNullOrEmpty() && details?.filenameTags.isNullOrEmpty() && details?.filename == null)) {
-        BasicText(stringResource(if (loading) R.string.media_source_details_loading else R.string.media_source_details_unknown),
-            style = DETAIL_META_LINE_STYLE)
-    }
+    SynopsisPanel(
+        title = stringResource(R.string.media_source_details),
+        overview = if (sections.isEmpty()) {
+            stringResource(if (loading) R.string.media_source_details_loading else R.string.media_source_details_unknown)
+        } else {
+            sections.joinToString("\n\n")
+        },
+        open = true,
+        isTop = isTop,
+        onClose = onClose,
+    )
 }

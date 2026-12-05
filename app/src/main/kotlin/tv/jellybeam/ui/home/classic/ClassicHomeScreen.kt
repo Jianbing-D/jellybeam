@@ -1,14 +1,13 @@
 package tv.jellybeam.ui.home.classic
 
+import tv.jellybeam.TvDesign
 import android.util.Log
 import android.view.ViewTreeObserver
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -26,13 +25,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -60,7 +59,6 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -81,6 +79,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,10 +96,8 @@ import kotlinx.coroutines.launch
 import tv.jellybeam.ui.music.pressPlayOnAlbum
 import tv.jellybeam.AppGraph
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
 import tv.jellybeam.i18n.rememberUiStrings
-import tv.jellybeam.i18n.uppercaseUi
 import tv.jellybeam.perf.PerfLog
 import tv.jellybeam.player.PlaybackActivity
 import tv.jellybeam.player.music.MusicSource
@@ -116,11 +115,18 @@ import tv.jellybeam.ui.cards.POSTER_CELL_WIDTH
 import tv.jellybeam.ui.cards.PosterCard
 import tv.jellybeam.ui.cards.PreloadOnDwell
 import tv.jellybeam.ui.cards.ResumeCard
-import tv.jellybeam.ui.cards.focusRing
 import tv.jellybeam.ui.cards.rememberShelfBringIntoViewSpec
 import tv.jellybeam.ui.cards.SkeletonBlock
 import tv.jellybeam.ui.cards.rememberSkeletonPulseAlpha
 import tv.jellybeam.ui.common.ActiveWhileTop
+import tv.jellybeam.ui.common.Dissolve
+import tv.jellybeam.ui.common.NudgeDirection
+import tv.jellybeam.ui.common.PILL_SHAPE
+import tv.jellybeam.ui.common.Pill
+import tv.jellybeam.ui.common.PillMetrics
+import tv.jellybeam.ui.common.PlayGlyph
+import tv.jellybeam.ui.common.rememberEdgeNudgeState
+import tv.jellybeam.ui.common.tvEdgeNudge
 import tv.jellybeam.ui.focus.LocalFocusGate
 import tv.jellybeam.ui.focus.FocusMemory
 import tv.jellybeam.ui.focus.FocusRestorer
@@ -133,47 +139,49 @@ import tv.jellybeam.ui.focus.invokerFor
 import tv.jellybeam.ui.focus.LocalFocusSeat
 import tv.jellybeam.ui.focus.restoreOnRefresh
 import tv.jellybeam.ui.focus.rememberFocusMemory
+import tv.jellybeam.ui.focus.ringClearScrollDistance
 import tv.jellybeam.ui.focus.restoreNow
 import tv.jellybeam.ui.home.common.DrawerFocusRestore
 import tv.jellybeam.ui.home.common.EmptyLibraryState
 import tv.jellybeam.ui.home.common.HomeClock
 import tv.jellybeam.ui.nav.LocalHomeNavRequester
+import tv.jellybeam.ui.nav.LocalNavHoldingContent
 import tv.jellybeam.ui.home.common.HomeMarks
 import tv.jellybeam.ui.home.common.homeRevealStart
 import tv.jellybeam.ui.home.common.HomeSyncStatusPill
 import tv.jellybeam.ui.theme.BackdropScrim
 import tv.jellybeam.ui.theme.JellybeamHeaderLockup
 import uniffi.jellybeam_core.Card
+import uniffi.jellybeam_core.ImageKind
 
 /** The cross-screen safe area. */
-private val PAGE_MARGIN = 40.dp
+private val PAGE_MARGIN = TvDesign.SafeHorizontal
 
-/** Tightened so more shelves/cards fit per screen without shrinking cards below
- * [POSTER_CELL_WIDTH]/`CardFormatting.resumeCardWidthDp`.
- */
-private val CELL_GAP = 15.dp
-private val SHELF_GAP = 14.dp
+private val CELL_GAP = TvDesign.RowItemGap
+private val SHELF_GAP = TvDesign.SectionGap
+private val SHELF_HEADING_GAP = 6.dp
 
 /** [ResumeCard]/[tv.jellybeam.ui.cards.PosterCard]'s shared text-block height below their art, so
  * [EdgeFadedRow]'s left-gutter fade sizes to a scrolled-off card's full height, not just its art.
  */
-private val CARD_TEXT_BLOCK_HEIGHT = 4.dp + CARD_TITLE_BLOCK_HEIGHT + 16.dp
+private val CARD_TEXT_BLOCK_HEIGHT = 4.dp + CARD_TITLE_BLOCK_HEIGHT + 19.dp
 
 /** Bottom clearance for the scrolling Column beyond [SHELF_GAP]: a focused card's ring/scale
  * extends past its own measured bounds (docs/07 §4/§6), so the last shelf needs more room.
  */
-private val BOTTOM_CONTENT_PADDING = 40.dp
+private val BOTTOM_CONTENT_PADDING = TvDesign.SafeVertical
 
-/** docs/07 §1: hero banner height, fixed dp. */
-private val HERO_HEIGHT = 280.dp
-
-/** docs/07 §6: hero inset, the shared [PAGE_MARGIN]. */
-private val HERO_INSET = PAGE_MARGIN
-
-/** Text column's offset from the hero's own top edge, not the screen's. */
-private val HERO_TEXT_TOP_OFFSET = 33.dp
-private val HERO_BUTTON_GAP = 16.dp
-private const val HERO_TEXT_COLUMN_WIDTH_FRACTION = 0.6f
+/** The hero content below the floating navigation; the artwork also extends behind the chrome. */
+private val HERO_HEIGHT = 254.dp
+private val HERO_BUTTON_GAP = TvDesign.RowGap
+private const val HERO_TEXT_COLUMN_WIDTH_FRACTION = 0.62f
+private val HERO_BUTTON = PillMetrics(
+    height = 44.dp,
+    padding = 20.dp,
+    gap = 8.dp,
+    glyph = 18.dp,
+    text = TvDesign.Body,
+)
 
 /** Resume progress bar: fixed width, not `fillMaxWidth`. */
 private val HERO_PROGRESS_BAR_WIDTH = 230.dp
@@ -204,8 +212,8 @@ private val MASTHEAD_GRADIENT_BRUSH = Brush.verticalGradient(
     1f to Color.Transparent,
 )
 
-/** [HeroBanner]'s art Crossfade duration -- see its own call-site comment (hero-swap flash fix). */
-private const val HERO_ART_CROSSFADE_MS = 300
+/** [HeroBackdrop]'s art dissolve duration. */
+private const val HERO_ART_DISSOLVE_MS = 380
 
 /**
  * Fades the whole hero+shelves block in as one unit the moment the first snapshot lands, no
@@ -213,7 +221,8 @@ private const val HERO_ART_CROSSFADE_MS = 300
  * convention. Read inside the `graphicsLayer` lambda (draw phase), not in composition.
  */
 private const val CONTENT_REVEAL_MS = 220
-private val EDGE_FADE_LEFT_BRUSH = Brush.horizontalGradient(listOf(JellybeamTheme.Notte, Color.Transparent))
+// The last part of the gutter stays clear of the focused art's scaled white outline.
+private val EDGE_FADE_LEFT_BRUSH = Brush.horizontalGradient(0f to JellybeamTheme.Notte, 0.6f to Color.Transparent)
 private val EDGE_FADE_RIGHT_BRUSH = Brush.horizontalGradient(listOf(Color.Transparent, JellybeamTheme.Notte))
 
 /**
@@ -230,7 +239,7 @@ private val SKELETON_TITLE_RADIUS = 4.dp
 /** Matches [tv.jellybeam.ui.cards.ArtBox]'s `ART_RADIUS`, duplicated since that one is private to
  * CardArt.kt.
  */
-private val SKELETON_ART_RADIUS = 2.dp
+private val SKELETON_ART_RADIUS = TvDesign.CardRadius
 
 /**
  * docs/07-home-browse-behavior.md §1-2: the core's shelves in its order ([ClassicContent.shelves]),
@@ -392,13 +401,14 @@ internal fun ClassicHomeScreen(
     // and unit-tested (ShelfAssembly.kt).
     var grownShelfCount by remember { mutableIntStateOf(0) }
     val mountedCount = mountedShelfCount(grownShelfCount, shelves.size)
-    // One-shot: the moment initial focus lands (mirrors `home.focusReady`'s own condition below) --
-    // the signal progressive mounting waits on.
+    val navHoldingContent = LocalNavHoldingContent.current
+    // One-shot: the moment initial focus lands (either in Home content or in the top nav bar on
+    // cold start) -- the signal progressive mounting waits on so shelves aren't stalled behind nav.
     var initialFocusPlaced by remember { mutableStateOf(false) }
     val latestShelfCount by rememberUpdatedState(shelves.size)
     // Keyed on the shelf count too, so a refresh that adds a shelf resumes the trickle.
-    LaunchedEffect(initialFocusPlaced, shelves.size) {
-        if (!initialFocusPlaced) return@LaunchedEffect
+    LaunchedEffect(initialFocusPlaced, navHoldingContent, chrome.isLoading, shelves.size) {
+        if (!initialFocusPlaced && !(navHoldingContent && !chrome.isLoading)) return@LaunchedEffect
         while (mountedShelfCount(grownShelfCount, latestShelfCount) < latestShelfCount) {
             withFrameNanos {}
             grownShelfCount++
@@ -433,7 +443,13 @@ internal fun ClassicHomeScreen(
     // transient/wrong position and animates the column to a wrong scroll target. Fix: [ready] stays
     // false -- so `FocusRestorer` places nothing yet -- until whichever of
     // [heroPositioned]/[shelf0FirstCellPositioned] this entry will seed has fired.
-    val ready = if (shelves.isEmpty()) !chrome.isLoading else if (hero != null) heroPositioned else shelf0FirstCellPositioned
+    // While top navigation holds initial focus (`navHoldingContent`), keep `FocusRestorer` gated so
+    // it doesn't spin in `requestFocusUntilSuccess` against the nav's `enter = Cancel`. Once nav
+    // releases focus via Down (`enterContent`), `DrawerFocusRestore`'s `onDrawerClosed` already
+    // places focus via `memory.restoreNow` and marks `memory.seeded = true`, so `FocusRestorer`
+    // sees a seeded memory and never races it with a second restore.
+    val ready = !navHoldingContent &&
+        if (shelves.isEmpty()) !chrome.isLoading else if (hero != null) heroPositioned else shelf0FirstCellPositioned
 
     // docs/15-focus-and-selection.md §5: scroll a not-yet-composed shelf cell into view by id
     // before `FocusRestorer`/`restoreNow` retries the lookup -- the shelf half of a
@@ -541,11 +557,12 @@ internal fun ClassicHomeScreen(
     // distance while focus is anywhere in the top region, default arithmetic otherwise, so shelf
     // cards keep their genuine bring-into-view and [onTopRegionFocusChanged] stays the top
     // region's only scroll authority.
-    val topAwareBringIntoViewSpec = remember(homeScrollState) {
+    val shelfFocusClearancePx = with(LocalDensity.current) { (TvDesign.FocusRingGap + TvDesign.FocusRingWidth + 8.dp).toPx() }
+    val topAwareBringIntoViewSpec = remember(homeScrollState, shelfFocusClearancePx) {
         @OptIn(ExperimentalFoundationApi::class)
         object : BringIntoViewSpec {
             override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-                if (topRegionHadFocus) 0f else super.calculateScrollDistance(offset, size, containerSize)
+                if (topRegionHadFocus) 0f else ringClearScrollDistance(offset, size, containerSize, shelfFocusClearancePx)
         }
     }
     val onTopRegionFocusChanged: (FocusState) -> Unit = remember(homeScrollState, coroutineScope, hero?.id) {
@@ -641,14 +658,21 @@ internal fun ClassicHomeScreen(
         val screenWidth = maxWidth
         val shelfWidthDp = (screenWidth - PAGE_MARGIN * 2).value
         val chromeHeight = HOME_BRAND_HEIGHT + HOME_NAV_HEIGHT
-        val heroHeight = HERO_HEIGHT - HOME_BRAND_HEIGHT
+        val heroHeight = HERO_HEIGHT
+        val heroFadePx = with(LocalDensity.current) { heroHeight.toPx().coerceAtLeast(1f) }
+        val scrollFade = (1f - (homeScrollState.value / heroFadePx)).coerceIn(0f, 1f)
         if (hero != null) {
-            HeroBackdrop(hero, screenWidth, Modifier.fillMaxWidth().height(chromeHeight + heroHeight)
-                .drawWithContent {
-                    clipRect(bottom = maxOf(chromeHeight.toPx(), size.height - homeScrollState.value)) {
-                        this@drawWithContent.drawContent()
-                    }
-                }.graphicsLayer { alpha = contentRevealAlpha })
+            HeroBackdrop(
+                hero,
+                screenWidth,
+                Modifier
+                    .fillMaxWidth()
+                    .height(chromeHeight + heroHeight)
+                    .graphicsLayer {
+                        alpha = contentRevealAlpha * scrollFade
+                        translationY = -(homeScrollState.value * 0.25f)
+                    },
+            )
         }
 
         // Deliberately an eager scrolling Column, not a LazyColumn: a LazyColumn measured worse on
@@ -662,9 +686,8 @@ internal fun ClassicHomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = chromeHeight)
                 .verticalScroll(homeScrollState)
-                .padding(bottom = BOTTOM_CONTENT_PADDING),
+                .padding(top = chromeHeight, bottom = BOTTOM_CONTENT_PADDING),
             verticalArrangement = Arrangement.spacedBy(SHELF_GAP),
         ) {
             // Skeleton and shelves share one viewport and cross-fade as the first snapshot arrives.
@@ -767,6 +790,23 @@ internal fun ClassicHomeScreen(
         }
         }
 
+        // Soft top scrim while scrolled so the masthead and TopNavigationBar stay legible over
+        // scrolled shelves without a hard backdrop strip or clipped shelf text.
+        if (homeScrollState.value > 0) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(chromeHeight + 28.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to JellybeamTheme.Notte,
+                            0.68f to JellybeamTheme.Notte.copy(alpha = 0.92f),
+                            1.0f to Color.Transparent,
+                        ),
+                    ),
+            )
+        }
+
         val syncingLabel = stringResource(R.string.home_syncing)
         val syncStatusPillText = when {
             chrome.isLoading -> chrome.loadingStatusText
@@ -854,11 +894,20 @@ private fun HomeLoadingSkeleton(heroHeight: Dp, shelfWidthDp: Float, modifier: M
     val resumeTileHeight = remember(shelfWidthDp) { CardFormatting.resumeRowHeightDp(shelfWidthDp, CELL_GAP.value).dp }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(SHELF_GAP)) {
-        SkeletonBlock(
-            pulseAlpha = pulseAlpha,
-            cornerRadius = SKELETON_ART_RADIUS,
-            modifier = Modifier.fillMaxWidth().height(heroHeight),
-        )
+        Box(
+            Modifier.fillMaxWidth().height(heroHeight)
+                .padding(horizontal = PAGE_MARGIN, vertical = TvDesign.SafeVertical),
+        ) {
+            Column(Modifier.fillMaxWidth(HERO_TEXT_COLUMN_WIDTH_FRACTION), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SkeletonBlock(pulseAlpha, SKELETON_TITLE_RADIUS, Modifier.width(96.dp).height(12.dp))
+                SkeletonBlock(pulseAlpha, SKELETON_TITLE_RADIUS, Modifier.width(340.dp).height(40.dp))
+                SkeletonBlock(pulseAlpha, SKELETON_TITLE_RADIUS, Modifier.width(180.dp).height(14.dp))
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(HERO_BUTTON_GAP)) {
+                    SkeletonBlock(pulseAlpha, HERO_BUTTON.height / 2, Modifier.width(124.dp).height(HERO_BUTTON.height))
+                    SkeletonBlock(pulseAlpha, HERO_BUTTON.height / 2, Modifier.width(104.dp).height(HERO_BUTTON.height))
+                }
+            }
+        }
         SkeletonShelf(pulseAlpha = pulseAlpha, tileWidth = resumeTileWidth, tileHeight = resumeTileHeight, shelfWidthDp = shelfWidthDp)
         repeat(SKELETON_SHELF_COUNT) {
             SkeletonShelf(pulseAlpha = pulseAlpha, tileWidth = POSTER_CELL_WIDTH, tileHeight = POSTER_CELL_WIDTH * 1.5f, shelfWidthDp = shelfWidthDp)
@@ -877,7 +926,7 @@ private fun SkeletonShelf(pulseAlpha: State<Float>, tileWidth: Dp, tileHeight: D
     val tileCount = remember(shelfWidthDp, tileWidth) {
         ((shelfWidthDp + CELL_GAP.value) / (tileWidth.value + CELL_GAP.value)).toInt().coerceAtLeast(1)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(SHELF_HEADING_GAP)) {
         SkeletonBlock(
             pulseAlpha = pulseAlpha,
             cornerRadius = SKELETON_TITLE_RADIUS,
@@ -888,7 +937,7 @@ private fun SkeletonShelf(pulseAlpha: State<Float>, tileWidth: Dp, tileHeight: D
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(CELL_GAP),
-            modifier = Modifier.padding(horizontal = PAGE_MARGIN),
+            modifier = Modifier.padding(horizontal = PAGE_MARGIN, vertical = shelfFocusClearance(tileHeight)),
         ) {
             repeat(tileCount) {
                 SkeletonBlock(pulseAlpha = pulseAlpha, cornerRadius = SKELETON_ART_RADIUS, modifier = Modifier.width(tileWidth).height(tileHeight))
@@ -900,22 +949,24 @@ private fun SkeletonShelf(pulseAlpha: State<Float>, tileWidth: Dp, tileHeight: D
 @Composable
 private fun HeroBackdrop(card: Card, widthDp: Dp, modifier: Modifier) {
     val density = LocalDensity.current
-    val artSource = CardFormatting.backdropArtSource(card)
     val backdropWidth = remember(widthDp, density) {
         CardFormatting.bucketedImageWidth(with(density) { widthDp.roundToPx() })
     }
+    val backdropImageUrl = remember(backdropWidth) {
+        { itemId: String, kind: ImageKind, tag: String -> AppGraph.gateway.imageUrl(itemId, kind, tag, backdropWidth) }
+    }
     Box(modifier) {
-        Crossfade(
-            targetState = Pair(artSource, card.blurhash),
-            animationSpec = tween(HERO_ART_CROSSFADE_MS),
-            label = "heroArt",
-        ) { (source, blurhash) ->
+        Dissolve(
+            targetState = card,
+            durationMs = HERO_ART_DISSOLVE_MS,
+            label = "HeroBackdropDissolve",
+        ) { targetCard ->
             CardArtImage(
-                source = source,
-                imageUrl = { itemId, kind, tag -> AppGraph.gateway.imageUrl(itemId, kind, tag, backdropWidth) },
-                itemName = card.name,
+                source = CardFormatting.backdropArtSource(targetCard),
+                imageUrl = backdropImageUrl,
+                itemName = targetCard.name,
                 contentAlpha = 1f,
-                blurhash = blurhash,
+                blurhash = targetCard.blurhash,
                 placeholderDimAlpha = BACKDROP_PLACEHOLDER_DIM,
                 modifier = Modifier.fillMaxSize(),
                 placeholderGraceMs = 0L,
@@ -930,14 +981,8 @@ private fun HeroBackdrop(card: Card, widthDp: Dp, modifier: Modifier) {
 
 /**
  * docs/07 §1's hero banner: full-bleed backdrop ([CardFormatting.backdropArtSource], the same
- * chain Detail's header uses) with [BackdropScrim] so title/metadata/buttons read while the art's
- * right-hand third stays bright, a mono pistachio eyebrow, the item name, a metadata line
- * ([CardFormatting.heroMetaLine]), a resume progress bar + remaining-time label when resumable,
- * and two buttons: Resume/Play (launches [PlaybackActivity] directly) and More Info (delegates to
- * [onOpenDetail]). Buttons are plain focusable composables placed above shelf 0's LazyColumn item.
- *
- * The text column is top-aligned at [HERO_TEXT_TOP_OFFSET] from the hero's own top edge, now that
- * [HERO_HEIGHT] is fixed rather than a fraction of viewport height.
+ * chain Detail's header uses) with [BackdropScrim] so the title and playback actions read while
+ * the art stays visible on the trailing side.
  */
 @Composable
 private fun HeroBanner(
@@ -964,44 +1009,42 @@ private fun HeroBanner(
     // sourced from the core's [ClassicContent.hero].
     val continueEyebrow = stringResource(R.string.home_continue_eyebrow)
     val eyebrowText = if (isEpisode && !seriesName.isNullOrBlank()) {
-        "$continueEyebrow · ${seriesName.uppercaseUi()}"
+        "$continueEyebrow · $seriesName"
     } else {
         continueEyebrow
     }
-    val accent = LocalAccent.current
     val primaryLabel = stringResource(if (isResumable) R.string.hero_resume else R.string.hero_play)
     val moreInfoLabel = stringResource(R.string.hero_more_info)
-    Box(modifier = Modifier.fillMaxWidth().height(heightDp)) {
+    Box(
+        modifier = Modifier.fillMaxWidth().heightIn(min = heightDp)
+            .padding(start = PAGE_MARGIN, top = TvDesign.SafeVertical, end = PAGE_MARGIN, bottom = 16.dp),
+    ) {
         Column(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth(HERO_TEXT_COLUMN_WIDTH_FRACTION)
-                .padding(start = HERO_INSET, top = HERO_TEXT_TOP_OFFSET, end = HERO_INSET),
+            modifier = Modifier.fillMaxWidth(HERO_TEXT_COLUMN_WIDTH_FRACTION),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Mono, pistachio, always shown -- the hero is always a Continue Watching card.
             BasicText(
                 text = eyebrowText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
-                    fontFamily = JellybeamTheme.MartianMono,
-                    color = accent.accentInk,
-                    fontSize = 10.sp,
-                    letterSpacing = (-0.02).em,
+                    fontFamily = JellybeamTheme.Archivo,
+                    fontWeight = FontWeight.SemiBold,
+                    color = JellybeamTheme.PannaTertiary,
+                    fontSize = TvDesign.Caption,
                 ),
             )
             BasicText(
                 text = card.name,
+                modifier = Modifier.semantics { heading() },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
                     fontFamily = JellybeamTheme.Archivo,
-                    // Hero title is ExtraBold, not Bold.
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Bold,
                     color = JellybeamTheme.Panna,
-                    fontSize = 34.sp,
-                    lineHeight = 44.sp,
+                    fontSize = TvDesign.Hero,
+                    lineHeight = 42.sp,
                 ),
             )
             metaLine?.let {
@@ -1009,7 +1052,7 @@ private fun HeroBanner(
                     text = it,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = 14.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Body),
                 )
             }
             // Only when the hero actually has progress to show.
@@ -1017,16 +1060,17 @@ private fun HeroBanner(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(HERO_PROGRESS_LABEL_GAP)) {
                     Box(
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .width(HERO_PROGRESS_BAR_WIDTH)
                             .height(HERO_PROGRESS_BAR_HEIGHT)
-                            .clip(RoundedCornerShape(50))
-                            .background(JellybeamTheme.Hairline),
+                            .clip(PILL_SHAPE)
+                            .background(JellybeamTheme.GlassSelected),
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .fillMaxWidth(progress.coerceIn(0f, 1f))
-                                .background(accent.accentInk),
+                                .background(JellybeamTheme.Panna),
                         )
                     }
                     timingLabel?.let {
@@ -1034,17 +1078,15 @@ private fun HeroBanner(
                             text = it,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(
-                                fontFamily = JellybeamTheme.MartianMono,
-                                color = JellybeamTheme.Panna2,
-                                fontSize = 11.sp,
-                                letterSpacing = (-0.02).em,
-                            ),
+                            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Panna2, fontSize = TvDesign.Caption),
                         )
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(HERO_BUTTON_GAP)) {
+            Row(
+                modifier = Modifier.padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(HERO_BUTTON_GAP),
+            ) {
                 HeroButton(
                     label = primaryLabel,
                     isPrimary = true,
@@ -1069,57 +1111,26 @@ private fun HeroBanner(
     }
 }
 
-/**
- * One hero button. `isPrimary` (Resume/Play) is accent-filled, swapping to [AccentScheme.accentSheen]
- * on focus for light shades (a deep sheen under `onAccent` text is unreadable); the secondary (More Info) button is a translucent [JellybeamTheme.Notte] wash with a
- * [JellybeamTheme.HairlineStrong] border. Both are fully rounded pills.
- *
- * Ring color override: a same-hue accent ring would nearly disappear against
- * the accent-filled primary button's fill, so [focusRing] draws it in [AccentScheme.accentSheen]
- * there instead -- same recipe [tv.jellybeam.ui.cards.ArtBox] uses for card art.
- */
+/** Give playback stronger glass and a play mark; reserve opaque white for the actual focus. */
 @Composable
 private fun HeroButton(label: String, isPrimary: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interactionSource = remember { MutableInteractionSource() }
-    val isFocusedState = interactionSource.collectIsFocusedAsState()
-    val showFocusStyle by remember(interactionSource) { derivedStateOf { isFocusedState.value } }
-    val accent = LocalAccent.current
-
-    val background = if (isPrimary) {
-        if (showFocusStyle && !accent.deep) accent.accentSheen else accent.accent
-    } else {
-        JellybeamTheme.Notte.copy(alpha = 0.72f)
-    }
-    val textColor = if (isPrimary) accent.onAccent else JellybeamTheme.Panna
-    val ringColor = if (isPrimary) accent.accentSheen else accent.accentInk
-    val shape = RoundedCornerShape(percent = 50)
-
-    Box(
-        modifier = modifier
-            .background(background, shape)
-            .then(
-                if (!isPrimary) {
-                    Modifier.border(1.dp, JellybeamTheme.HairlineStrong, shape)
-                } else {
-                    Modifier
-                },
-            )
-            .focusRing(showFocusStyle, cornerRadius = 999.dp, color = ringColor)
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 10.dp),
-    ) {
-        BasicText(
-            text = label,
-            style = TextStyle(
-                fontFamily = JellybeamTheme.Archivo,
-                // Buttons are Bold, not Medium.
-                fontWeight = FontWeight.Bold,
-                color = textColor,
-                fontSize = 15.sp,
-            ),
-        )
-    }
+    val focused by interactionSource.collectIsFocusedAsState()
+    Pill(
+        label = label,
+        focused = focused,
+        metrics = HERO_BUTTON,
+        modifier = modifier,
+        action = Modifier.clickable(interactionSource = interactionSource, indication = null, role = Role.Button, onClick = onClick),
+        primary = isPrimary,
+        selected = isPrimary,
+        glyph = if (isPrimary) PlayGlyph else null,
+        weight = if (isPrimary) FontWeight.Bold else FontWeight.SemiBold,
+    )
 }
+
+private fun shelfFocusClearance(artHeight: Dp): Dp =
+    artHeight * ((TvDesign.FocusScale - 1f) / 2f) + TvDesign.FocusRingWidth + TvDesign.FocusRingGap + 2.dp
 
 // OptIn: LocalBringIntoViewSpec/BringIntoViewSpec ([rememberShelfBringIntoViewSpec], the per-shelf
 // horizontal spec around this function's LazyRow) are still experimental foundation API in 1.10,
@@ -1157,12 +1168,21 @@ private fun Shelf(
     val posterImageWidth = remember(density) {
         CardFormatting.bucketedImageWidth(with(density) { POSTER_CELL_WIDTH.roundToPx() })
     }
+    val posterImageUrl = remember(posterImageWidth) {
+        { itemId: String, kind: ImageKind, tag: String -> AppGraph.gateway.imageUrl(itemId, kind, tag, posterImageWidth) }
+    }
     val resumeImageWidth = remember(shelfWidthDp, density) {
         val widthDp = CardFormatting.resumeCardWidthDp(shelfWidthDp, CELL_GAP.value)
         CardFormatting.bucketedImageWidth(with(density) { widthDp.dp.roundToPx() })
     }
+    val resumeImageUrl = remember(resumeImageWidth) {
+        { itemId: String, kind: ImageKind, tag: String -> AppGraph.gateway.imageUrl(itemId, kind, tag, resumeImageWidth) }
+    }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val focusClearance = shelfFocusClearance(artHeight)
+    val hasTopNav = LocalHomeNavRequester.current != null
+    val lastIndex = spec.items.lastIndex
+    Column(verticalArrangement = Arrangement.spacedBy(SHELF_HEADING_GAP)) {
         // Row header, with an optional item count in mono beside it.
         Row(
             modifier = Modifier.padding(horizontal = PAGE_MARGIN),
@@ -1171,11 +1191,14 @@ private fun Shelf(
         ) {
             BasicText(
                 text = spec.title,
+                modifier = Modifier.weight(1f, fill = false).semantics { heading() },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 style = TextStyle(
                     fontFamily = JellybeamTheme.Archivo,
                     fontWeight = FontWeight.Bold,
                     color = JellybeamTheme.Panna,
-                    fontSize = 17.sp,
+                    fontSize = TvDesign.Section,
                 ),
             )
             if (spec.items.isNotEmpty()) {
@@ -1184,7 +1207,7 @@ private fun Shelf(
                     style = TextStyle(
                         fontFamily = JellybeamTheme.MartianMono,
                         color = JellybeamTheme.Grigio,
-                        fontSize = 10.sp,
+                        fontSize = TvDesign.Caption,
                         letterSpacing = (-0.02).em,
                     ),
                 )
@@ -1192,7 +1215,11 @@ private fun Shelf(
         }
         // leftFadeHeight covers the whole card (art + title text), not just artHeight -- see
         // [CARD_TEXT_BLOCK_HEIGHT].
-        EdgeFadedRow(listState = listState, artHeight = artHeight, leftFadeHeight = artHeight + CARD_TEXT_BLOCK_HEIGHT) {
+        EdgeFadedRow(
+            listState = listState,
+            artHeight = artHeight + focusClearance,
+            leftFadeHeight = artHeight + focusClearance + CARD_TEXT_BLOCK_HEIGHT,
+        ) {
             // An inner provider around this shelf's LazyRow, pinning its focused item at
             // [PAGE_MARGIN] --
             // the same margin `contentPadding` below lays out item 0 against while unscrolled. A
@@ -1204,12 +1231,15 @@ private fun Shelf(
             LazyRow(
                 state = listState,
                 horizontalArrangement = Arrangement.spacedBy(CELL_GAP),
-                contentPadding = PaddingValues(horizontal = PAGE_MARGIN),
+                contentPadding = PaddingValues(start = PAGE_MARGIN, end = PAGE_MARGIN, top = focusClearance, bottom = focusClearance),
             ) {
                 itemsIndexed(spec.items, key = { _, card -> card.id }, contentType = { _, _ -> spec.kind }) { index, card ->
                     // docs/07 §4: per-cell state keyed by card id, so a press recomposes only the two
                     // cells that flip and the ring moves with its card when a refresh reorders the row.
                     var isFocused by remember { mutableStateOf(false) }
+                    val isStartEdge = index == 0 && hasTopNav
+                    val isEndEdge = index == lastIndex
+                    val edgeNudge = if (isStartEdge || isEndEdge) rememberEdgeNudgeState() else null
 
                     // docs/15-focus-and-selection.md §5: [focusKey] first in the chain -- it must
                     // sit above
@@ -1231,6 +1261,26 @@ private fun Shelf(
                                 PreloadOnDwell.default.onCardUnfocused(card.id)
                             }
                         }
+                    if (edgeNudge != null) {
+                        cellModifier = cellModifier
+                            .tvEdgeNudge(edgeNudge)
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown || event.nativeKeyEvent.repeatCount != 0) {
+                                    return@onPreviewKeyEvent false
+                                }
+                                when {
+                                    isStartEdge && event.key == Key.DirectionLeft -> {
+                                        edgeNudge.trigger(NudgeDirection.Left)
+                                        true
+                                    }
+                                    isEndEdge && event.key == Key.DirectionRight -> {
+                                        edgeNudge.trigger(NudgeDirection.Right)
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                    }
                     if (index == 0 && initialFocusRequester != null) {
                         // §2 rule 3's declared fallback (shelf 0 cell 0, when there's no hero): a
                         // plain requester since FocusRestorer needs a direct target for a fresh
@@ -1248,7 +1298,7 @@ private fun Shelf(
                         ShelfKind.POSTER -> PosterCard(
                             card = card,
                             isFocused = isFocused,
-                            imageUrl = { itemId, kind, tag -> AppGraph.gateway.imageUrl(itemId, kind, tag, posterImageWidth) },
+                            imageUrl = posterImageUrl,
                             onClick = { onOpenDetail(card) },
                             modifier = cellModifier,
                             width = POSTER_CELL_WIDTH,
@@ -1262,7 +1312,7 @@ private fun Shelf(
                                 card = card,
                                 isFocused = isFocused,
                                 rowHeight = rowHeight,
-                                imageUrl = { itemId, kind, tag -> AppGraph.gateway.imageUrl(itemId, kind, tag, resumeImageWidth) },
+                                imageUrl = resumeImageUrl,
                                 onClick = { onOpenDetail(card) },
                                 modifier = cellModifier,
                                 art = spec.art,
@@ -1314,10 +1364,10 @@ private fun Shelf(
  */
 @Composable
 private fun EdgeFadedRow(listState: LazyListState, artHeight: Dp, leftFadeHeight: Dp, content: @Composable () -> Unit) {
-    val showLeftFade by remember {
+    val showLeftFade by remember(listState) {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
     }
-    val showRightFade by remember { derivedStateOf { listState.canScrollForward } }
+    val showRightFade by remember(listState) { derivedStateOf { listState.canScrollForward } }
 
     Box(modifier = Modifier.fillMaxWidth()) {
         content()

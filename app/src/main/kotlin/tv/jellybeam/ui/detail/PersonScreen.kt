@@ -43,16 +43,14 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import tv.jellybeam.AppGraph
+import tv.jellybeam.TvDesign
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
 import tv.jellybeam.i18n.rememberUiStrings
 import tv.jellybeam.ui.cards.ArtSource
@@ -60,12 +58,13 @@ import tv.jellybeam.ui.cards.CardArtImage
 import tv.jellybeam.ui.cards.CardFormatting
 import tv.jellybeam.ui.cards.POSTER_CELL_WIDTH
 import tv.jellybeam.ui.cards.PosterCard
+import tv.jellybeam.ui.cards.SkeletonBlock
 import tv.jellybeam.ui.cards.focusRing
 import tv.jellybeam.ui.cards.rememberHeaderPageBringIntoViewSpec
 import tv.jellybeam.ui.cards.rememberShelfBringIntoViewSpec
+import tv.jellybeam.ui.cards.rememberSkeletonPulseAlpha
 import tv.jellybeam.ui.common.ActiveWhileTop
 import tv.jellybeam.ui.discover.DiscoverErrorMessage
-import tv.jellybeam.ui.discover.DiscoverPosterSkeletonRow
 import tv.jellybeam.ui.discover.SeerrPosterCard
 import tv.jellybeam.ui.discover.seerrCardKey
 import tv.jellybeam.ui.focus.LocalFocusGate
@@ -74,6 +73,7 @@ import tv.jellybeam.ui.focus.FocusRestorer
 import tv.jellybeam.ui.focus.FocusTarget
 import tv.jellybeam.ui.focus.asFocusTarget
 import tv.jellybeam.ui.focus.focusKey
+import tv.jellybeam.ui.focus.latestBringIntoView
 import tv.jellybeam.ui.focus.placeByKeys
 import tv.jellybeam.ui.focus.rememberFocusMemory
 import uniffi.jellybeam_core.Card
@@ -83,7 +83,7 @@ import uniffi.jellybeam_core.SeerrMediaType
 
 private val PORTRAIT_WIDTH = 100.dp
 private val PORTRAIT_HEIGHT = 150.dp
-private val ROW_GAP = 16.dp
+private val ROW_GAP = TvDesign.RowItemGap
 private val ROW_FADE_HEIGHT = POSTER_CELL_WIDTH * 1.5f + 40.dp
 private const val LIBRARY_KEY_PREFIX = "item:"
 private const val DISCOVER_KEY_PREFIX = "card:"
@@ -116,6 +116,9 @@ fun PersonScreen(
     val retryFocus = remember { FocusRequester() }
     val headerFocus = remember { FocusRequester() }
     val posterWidthPx = rememberPosterWidthPx()
+    val posterImageUrl = remember(posterWidthPx) {
+        { itemId: String, kind: ImageKind, tag: String -> AppGraph.gateway.imageUrl(itemId, kind, tag, posterWidthPx) }
+    }
     var synopsisOpen by remember { mutableStateOf(false) }
     // docs/15 §2: the header (portrait, name, biography) has no focus stop of its own once a poster
     // row exists, so the first row counts as its end: focusing it while scrolled brings the page
@@ -177,13 +180,13 @@ fun PersonScreen(
     Box(modifier = Modifier.fillMaxSize().background(JellybeamTheme.Notte)) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides rememberHeaderPageBringIntoViewSpec(scrollState) { headerBottomPx }) {
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            modifier = Modifier.fillMaxSize().verticalScroll(scrollState).latestBringIntoView(scrollState).padding(vertical = TvDesign.SafeVertical),
+            verticalArrangement = Arrangement.spacedBy(TvDesign.SectionGap),
         ) {
             when {
                 state.isLoading -> {
-                    PersonName(personName)
-                    DiscoverPosterSkeletonRow(count = 8)
+                    PersonHeaderSkeleton(personName)
+                    DetailPosterSkeletonShelf()
                 }
                 state.error != null -> DiscoverErrorMessage(
                     state.error.orEmpty(),
@@ -207,7 +210,7 @@ fun PersonScreen(
                                 PosterCard(
                                     card = card,
                                     isFocused = isFocused,
-                                    imageUrl = { itemId, kind, tag -> AppGraph.gateway.imageUrl(itemId, kind, tag, posterWidthPx) },
+                                    imageUrl = posterImageUrl,
                                     onClick = { onOpenDetail(card) },
                                     modifier = Modifier
                                         .focusKey(memory, "$LIBRARY_KEY_PREFIX${card.id}")
@@ -220,7 +223,7 @@ fun PersonScreen(
                         BasicText(
                             text = stringResource(R.string.person_nothing_in_library),
                             modifier = Modifier.padding(horizontal = PAGE_MARGIN),
-                            style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 14.sp),
+                            style = DETAIL_META_LINE_STYLE.copy(color = JellybeamTheme.Panna2, fontWeight = FontWeight.Normal),
                         )
                     }
                     if (state.discover.isNotEmpty()) {
@@ -287,14 +290,20 @@ private fun rememberPosterWidthPx(): UInt {
 }
 
 @Composable
-private fun PersonName(name: String) {
-    BasicText(
-        text = name,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(horizontal = PAGE_MARGIN),
-        style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = 28.sp),
-    )
+private fun PersonHeaderSkeleton(name: String) {
+    val pulse = rememberSkeletonPulseAlpha()
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PAGE_MARGIN),
+        horizontalArrangement = Arrangement.spacedBy(TvDesign.SectionGap),
+    ) {
+        SkeletonBlock(pulse, TvDesign.CardRadius, Modifier.size(PORTRAIT_WIDTH, PORTRAIT_HEIGHT))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BasicText(name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = DETAIL_TITLE_STYLE)
+            SkeletonLine(pulse, EYEBROW_STYLE, 220.dp)
+            SkeletonLine(pulse, DETAIL_META_LINE_STYLE, 420.dp)
+            SkeletonLine(pulse, DETAIL_META_LINE_STYLE, 360.dp)
+        }
+    }
 }
 
 @Composable
@@ -307,22 +316,24 @@ private fun PersonHeader(
     headerFocus: FocusRequester?,
 ) {
     val density = LocalDensity.current
-    val accent = LocalAccent.current
     val portraitWidthPx = remember(density) { CardFormatting.bucketedImageWidth(with(density) { PORTRAIT_WIDTH.roundToPx() }) }
+    val portraitImageUrl = remember(portraitWidthPx) {
+        { itemId: String, kind: ImageKind, imageTag: String -> AppGraph.gateway.imageUrl(itemId, kind, imageTag, portraitWidthPx) }
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = PAGE_MARGIN),
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        horizontalArrangement = Arrangement.spacedBy(TvDesign.SectionGap),
     ) {
         Box(
             modifier = Modifier
                 .size(PORTRAIT_WIDTH, PORTRAIT_HEIGHT)
-                .clip(RoundedCornerShape(8.dp))
-                .background(JellybeamTheme.SurfaceRaised),
+                .clip(RoundedCornerShape(TvDesign.CardRadius))
+                .background(JellybeamTheme.GlassSurface),
         ) {
             page.primaryImageTag?.let { tag ->
                 CardArtImage(
                     source = ArtSource.Own(page.id, tag, ImageKind.PRIMARY),
-                    imageUrl = { itemId, kind, imageTag -> AppGraph.gateway.imageUrl(itemId, kind, imageTag, portraitWidthPx) },
+                    imageUrl = portraitImageUrl,
                     itemName = page.name,
                     contentAlpha = 1f,
                     modifier = Modifier.fillMaxSize(),
@@ -337,21 +348,23 @@ private fun PersonHeader(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = if (headerFocus != null) {
-                    Modifier.focusRequester(headerFocus).focusRing(isFocused = nameFocused, cornerRadius = 4.dp, color = accent.accentInk).focusable(interactionSource = nameSource)
+                    Modifier.focusRequester(headerFocus)
+                        .focusRing(isFocused = nameFocused, cornerRadius = TvDesign.ControlRadius, color = TvDesign.FocusRingColor)
+                        .focusable(interactionSource = nameSource)
                 } else {
                     Modifier
                 },
-                style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.Bold, color = JellybeamTheme.Panna, fontSize = 28.sp),
+                style = DETAIL_TITLE_STYLE,
             )
             lifeLines.forEach { line ->
                 BasicText(
                     text = line,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 12.sp),
+                    style = EYEBROW_STYLE,
                 )
             }
-            OverviewBlock(text = page.overview, color = JellybeamTheme.Panna2, memory = memory, moreKey = OVERVIEW_MORE_KEY, onMore = onMore)
+            OverviewBlock(text = page.overview, color = JellybeamTheme.Panna, memory = memory, moreKey = OVERVIEW_MORE_KEY, onMore = onMore)
         }
     }
 }
@@ -372,7 +385,7 @@ private fun PosterShelf(
                 LazyRow(
                     state = listState,
                     horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
-                    contentPadding = PaddingValues(horizontal = PAGE_MARGIN),
+                    contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = DETAIL_SHELF_FOCUS_ROOM),
                     content = content,
                 )
             }

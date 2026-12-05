@@ -1,0 +1,6 @@
+<resources>
+    <string name="browse_more_destinations">更多入口</string>
+    <string name="browse_search_loading">正在搜索媒体库…</string>
+    <string name="browse_loading_library">正在载入媒体库…</string>
+    <string name="browse_empty_library">这里还没有可显示的项目。按返回键选择其他媒体库。</string>
+</resources>

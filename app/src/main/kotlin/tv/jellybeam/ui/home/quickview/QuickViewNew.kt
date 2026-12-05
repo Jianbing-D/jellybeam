@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.max
 import tv.jellybeam.JellybeamTheme
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.i18n.uppercaseUi
 import tv.jellybeam.ui.cards.ArtBox
 import tv.jellybeam.ui.cards.CardFormatting
@@ -36,6 +37,9 @@ import uniffi.jellybeam_core.QuickList
 import tv.jellybeam.ui.focus.bringZoneIntoView
 import tv.jellybeam.ui.focus.zoneEdge
 
+private fun posterFocusClearance(cardHeight: Dp): Dp =
+    cardHeight * ((TvDesign.FocusScale - 1f) / 2f) + TvDesign.FocusRingWidth + TvDesign.FocusRingGap + 2.dp
+
 @Composable
 internal fun NewZone(env: QvEnv) {
     val home = env.home
@@ -45,7 +49,7 @@ internal fun NewZone(env: QvEnv) {
             QvText(stringResource(R.string.quickview_new_title), archivo(30, JellybeamTheme.Panna, FontWeight.Bold))
             QvText(stringResource(R.string.quickview_new_caption).uppercaseUi(), mono(17, JellybeamTheme.Grigio))
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.px)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
             val density = LocalDensity.current
             val cardWidth = with(density) {
                 posterWidthPx(
@@ -78,7 +82,10 @@ internal fun NewZone(env: QvEnv) {
 @Composable
 private fun NewGroupColumn(env: QvEnv, group: NewGroup, shows: Boolean, cardWidth: Dp) {
     if (group.cards.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(14.px)) {
+    val cardHeight = cardWidth * 1.5f
+    val focusClearance = posterFocusClearance(cardHeight)
+    val labelGap = maxOf(24.px, focusClearance)
+    Column(verticalArrangement = Arrangement.spacedBy(maxOf(14.px, focusClearance))) {
         // Designer review B13: group labels are GRIGIO mono; the accent is kept for focus and state.
         QvLabel(
             stringResource(if (shows) R.string.quickview_new_shows else R.string.quickview_new_movies).uppercaseUi(),
@@ -91,9 +98,9 @@ private fun NewGroupColumn(env: QvEnv, group: NewGroup, shows: Boolean, cardWidt
                     val focused by env.rememberFocused(target)
                     Column(
                         Modifier.width(cardWidth).qvTarget(env, target) { env.actions.onOpenDetail(card.item) },
-                        verticalArrangement = Arrangement.spacedBy(12.px),
+                        verticalArrangement = Arrangement.spacedBy(labelGap),
                     ) {
-                        ArtBox(width = cardWidth, height = cardWidth * 1.5f, isFocused = focused) {
+                        ArtBox(width = cardWidth, height = cardHeight, isFocused = focused) {
                             QvArt(
                                 source = CardFormatting.posterArtSource(card.item),
                                 name = card.item.name,
@@ -112,7 +119,7 @@ private fun NewGroupColumn(env: QvEnv, group: NewGroup, shows: Boolean, cardWidt
                 val target = newKey(shows, NEW_MORE)
                 val focused by env.rememberFocused(target)
                 Column(Modifier.width(cardWidth).qvTarget(env, target) { env.actions.onList(QuickList.All(if (shows) NewKind.SHOWS else NewKind.MOVIES)) }) {
-                    ArtBox(width = cardWidth, height = cardWidth * 1.5f, isFocused = focused) {
+                    ArtBox(width = cardWidth, height = cardHeight, isFocused = focused) {
                         QvEmptyTile(Modifier.fillMaxSize()) {
                             Column(
                                 modifier = Modifier.fillMaxSize(),

@@ -1,32 +1,34 @@
 package tv.jellybeam.ui.cards
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import tv.jellybeam.JellybeamTheme
+import tv.jellybeam.TvDesign
 import tv.jellybeam.i18n.rememberUiStrings
+import tv.jellybeam.ui.common.archivo
+import tv.jellybeam.ui.common.monoStyle
 import uniffi.jellybeam_core.Card
 import uniffi.jellybeam_core.ImageKind
 
 /**
- * docs/07 §1: fixed 2:3 poster cell width for Latest shelves. 108dp puts ~7.6 posters
- * across a 1080p TV's 896dp shelf at the app-wide 12dp cell gap (`CELL_GAP`) -- 7 full
- * cards plus a bleeding 8th.
+ * Default width of a 2:3 poster on the Latest shelves.
  */
-val POSTER_CELL_WIDTH = 108.dp
+val POSTER_CELL_WIDTH = 128.dp
 
 /** One "Latest in {library}" poster tile: 2:3 art, a fixed 2-line title block, badges and a
  * watch-progress bar per docs/07 §1-2.
@@ -58,7 +60,9 @@ fun PosterCard(
     val episodeTag = CardFormatting.posterEpisodeTag(strings, card)
 
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .zIndex(if (isFocused) 1f else 0f)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         ArtBox(width = width, height = height, isFocused = isFocused) {
@@ -79,11 +83,7 @@ fun PosterCard(
     }
 }
 
-/**
- * docs/07 §0.5: fixed 2-line title (33dp reserved) plus 1-line meta (16dp reserved),
- * reserved regardless of content so a row's cells stay level. Cross-screen rule, so
- * [PosterCard] (shared with Library/Search) follows it too.
- */
+/** Two title lines and one metadata line stay reserved so focus and missing metadata never shift the row. */
 @Composable
 internal fun PosterTitleBlock(width: Dp, title: String, meta: String?, isFocused: Boolean, monoMeta: Boolean = false) {
     val titleColor = if (isFocused) JellybeamTheme.Panna else JellybeamTheme.Panna2
@@ -95,11 +95,11 @@ internal fun PosterTitleBlock(width: Dp, title: String, meta: String?, isFocused
             text = meta.orEmpty(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.height(16.dp),
+            modifier = Modifier.heightIn(min = 19.dp),
             style = if (monoMeta) {
-                TextStyle(fontFamily = JellybeamTheme.MartianMono, color = metaColor, fontSize = 9.sp, letterSpacing = (-0.02).em)
+                monoStyle(metaColor, TvDesign.Caption)
             } else {
-                TextStyle(fontFamily = JellybeamTheme.Archivo, color = metaColor, fontSize = 11.sp)
+                archivo(metaColor, TvDesign.Caption, FontWeight.Normal)
             },
         )
     }

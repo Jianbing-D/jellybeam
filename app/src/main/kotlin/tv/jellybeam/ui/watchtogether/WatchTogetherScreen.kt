@@ -1,9 +1,9 @@
 package tv.jellybeam.ui.watchtogether
 
+import tv.jellybeam.TvDesign
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -61,9 +61,9 @@ import tv.jellybeam.ui.cards.BACKDROP_PLACEHOLDER_DIM
 import tv.jellybeam.ui.cards.CardArtImage
 import tv.jellybeam.ui.cards.CardFormatting
 import tv.jellybeam.ui.cards.WIDE_ART_ASPECT
-import tv.jellybeam.ui.cards.focusRing
 import tv.jellybeam.ui.common.ActiveWhileTop
-import tv.jellybeam.ui.common.PILL_SHAPE
+import tv.jellybeam.ui.common.Pill
+import tv.jellybeam.ui.common.PillMetrics
 import tv.jellybeam.ui.focus.FocusMemory
 import tv.jellybeam.ui.focus.FocusRestorer
 import tv.jellybeam.ui.focus.focusKey
@@ -78,7 +78,13 @@ private val BACKDROP_WIDTH_PX = CardFormatting.bucketedImageWidth(1300)
 private val POSTER_WIDTH_PX = CardFormatting.bucketedImageWidth(150)
 
 private val MONO_TRACKING = (-0.02).em
-private val PILL_RING = 1.5.dp
+private val LOBBY_PILL_METRICS = PillMetrics(
+    height = 40.dp,
+    padding = 20.dp,
+    gap = 8.dp,
+    glyph = 16.dp,
+    text = TvDesign.Body,
+)
 
 /** The screen's focus target for each view, so a view change re-places focus. */
 internal enum class Pane(val primary: String) { Idle("none"), Rooms("none"), Entering("cancel"), Refused("stop"), Lobby("cancel"), Done("none") }
@@ -180,7 +186,7 @@ internal fun WatchTogetherScreen(
     Box(modifier = Modifier.fillMaxSize().background(JellybeamTheme.LobbyGround)) {
         card?.let { Backdrop(it) }
         Column(
-            modifier = Modifier.padding(start = 64.dp, top = 64.dp).width(if (roomsView != null) 650.dp else 500.dp),
+            modifier = Modifier.padding(start = TvDesign.PageInset, top = TvDesign.PageInset).width(if (roomsView != null) 650.dp else 500.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (roomsView != null) {
@@ -193,9 +199,9 @@ internal fun WatchTogetherScreen(
                 is TogetherState.Member -> if (lobby != null) Lobby(lobby, strings, time, memory, send, onChooseTitle)
             }
         }
-        roomsView?.let { RoomsKeyHint(it, Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = 36.dp)) }
+        roomsView?.let { RoomsKeyHint(it, Modifier.align(Alignment.BottomEnd).padding(end = TvDesign.PageInset, bottom = 36.dp)) }
         if (card != null && lobby != null && roomsView == null) {
-            TitleCard(card, stringResource(cardCaption(lobby)), strings, Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = 48.dp))
+            TitleCard(card, stringResource(cardCaption(lobby)), strings, Modifier.align(Alignment.BottomEnd).padding(end = TvDesign.PageInset, bottom = 48.dp))
         }
     }
 }
@@ -205,7 +211,7 @@ private fun Entering(memory: FocusMemory, send: (TogetherEvent) -> Unit) {
     Eyebrow(R.string.wt_role_hosting)
     Heading(stringResource(R.string.wt_host_title))
     Log(LogLine(stringResource(R.string.wt_starting).uppercaseUi(), LogTone.Waiting))
-    Pill(stringResource(R.string.wt_cancel), { send(TogetherEvent.Back) }, Modifier.focusKey(memory, "cancel"))
+    LobbyPill(stringResource(R.string.wt_cancel), { send(TogetherEvent.Back) }, Modifier.focusKey(memory, "cancel"))
 }
 
 @Composable
@@ -213,8 +219,8 @@ private fun Refused(memory: FocusMemory, send: (TogetherEvent) -> Unit) {
     Eyebrow(R.string.wt_role_hosting)
     Heading(stringResource(R.string.wt_notice_create_refused))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Pill(stringResource(R.string.wt_stop), { send(TogetherEvent.Stop) }, Modifier.focusKey(memory, "stop"), primary = true)
-        Pill(stringResource(R.string.wt_cancel), { send(TogetherEvent.Cancel) }, Modifier.focusKey(memory, "cancel"))
+        LobbyPill(stringResource(R.string.wt_stop), { send(TogetherEvent.Stop) }, Modifier.focusKey(memory, "stop"), primary = true)
+        LobbyPill(stringResource(R.string.wt_cancel), { send(TogetherEvent.Cancel) }, Modifier.focusKey(memory, "cancel"))
     }
 }
 
@@ -238,9 +244,9 @@ private fun Lobby(
             val modifier = Modifier.focusKey(memory, button.key)
             when (button) {
                 is LobbyButton.Start ->
-                    Pill(button.label.text(strings), { send(TogetherEvent.Start(button.ticks)) }, modifier, inert = !lobby.startActive, primary = index == 0)
-                LobbyButton.Choose -> Pill(stringResource(R.string.wt_choose_title), onChooseTitle, modifier, primary = index == 0)
-                is LobbyButton.Exit -> Pill(button.label.text(strings), { send(TogetherEvent.Back) }, modifier)
+                    LobbyPill(button.label.text(strings), { send(TogetherEvent.Start(button.ticks)) }, modifier, inert = !lobby.startActive, primary = index == 0)
+                LobbyButton.Choose -> LobbyPill(stringResource(R.string.wt_choose_title), onChooseTitle, modifier, primary = index == 0)
+                is LobbyButton.Exit -> LobbyPill(button.label.text(strings), { send(TogetherEvent.Back) }, modifier)
             }
         }
     }
@@ -278,7 +284,7 @@ private fun TitleCard(card: Card, caption: String, strings: UiStrings, modifier:
     val poster = CardFormatting.posterArtSource(card)
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Mono(caption, 8.5.sp, JellybeamTheme.Grigio)
+            Mono(caption, TvDesign.Caption, JellybeamTheme.Grigio)
             // Server-configured names, verbatim.
             BasicText(
                 card.name,
@@ -287,10 +293,10 @@ private fun TitleCard(card: Card, caption: String, strings: UiStrings, modifier:
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.ExtraBold, color = JellybeamTheme.Panna, fontSize = 20.sp),
             )
-            CardFormatting.detailMetaLine(strings, card.productionYear, card.runtimeTicks)?.let { Body(it, 12.sp, JellybeamTheme.Panna2) }
+            CardFormatting.detailMetaLine(strings, card.productionYear, card.runtimeTicks)?.let { Body(it, TvDesign.Caption, JellybeamTheme.Panna2) }
         }
         if (poster != ArtSource.None) {
-            Box(modifier = Modifier.size(75.dp, 112.dp).clip(RoundedCornerShape(3.dp))) {
+            Box(modifier = Modifier.size(75.dp, 112.dp).clip(RoundedCornerShape(TvDesign.CardRadius))) {
                 CardArtImage(
                     source = poster,
                     imageUrl = { itemId, kind, tag -> AppGraph.gateway.imageUrl(itemId, kind, tag, POSTER_WIDTH_PX) },
@@ -311,9 +317,9 @@ private fun Eyebrow(role: Int) = Eyebrow(stringResource(role))
 @Composable
 internal fun Eyebrow(role: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Mono(stringResource(R.string.wt_eyebrow), 11.sp, LocalAccent.current.accentInk)
-        Mono("│", 11.sp, JellybeamTheme.Hairline)
-        Mono(role, 11.sp, JellybeamTheme.Panna2)
+        Mono(stringResource(R.string.wt_eyebrow), TvDesign.Caption, LocalAccent.current.accentInk)
+        Mono("│", TvDesign.Caption, JellybeamTheme.Hairline)
+        Mono(role, TvDesign.Caption, JellybeamTheme.Panna2)
     }
 }
 
@@ -321,7 +327,7 @@ internal fun Eyebrow(role: String) {
 internal fun Heading(text: String) {
     BasicText(
         text,
-        style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.ExtraBold, color = JellybeamTheme.Panna, fontSize = 28.sp, lineHeight = 1.08.em),
+        style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.ExtraBold, color = JellybeamTheme.Panna, fontSize = TvDesign.Title, lineHeight = 1.08.em),
     )
 }
 
@@ -342,14 +348,14 @@ private fun Log(line: LogLine) {
         LogTone.Event -> JellybeamTheme.Panna2
         LogTone.Alert -> JellybeamTheme.Ambra
     }
-    Mono(line.text, 9.5.sp, color)
+    Mono(line.text, TvDesign.Caption, color)
 }
 
 @Composable
 private fun MemberList(rows: List<MemberRow>) {
     val accent = LocalAccent.current
     Column(modifier = Modifier.width(280.dp)) {
-        Mono(stringResource(R.string.wt_members, rows.size), 8.5.sp, JellybeamTheme.Grigio, Modifier.padding(bottom = 6.dp))
+        Mono(stringResource(R.string.wt_members, rows.size), TvDesign.Caption, JellybeamTheme.Grigio, Modifier.padding(bottom = 6.dp))
         rows.forEach { row ->
             Row(
                 modifier = Modifier
@@ -366,7 +372,7 @@ private fun MemberList(rows: List<MemberRow>) {
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(fontFamily = JellybeamTheme.Archivo, fontWeight = FontWeight.SemiBold, color = JellybeamTheme.Panna, fontSize = 14.sp),
                 )
-                Mono(stringResource(row.tag.label), 8.5.sp, if (row.own) accent.accentInk else JellybeamTheme.Grigio)
+                Mono(stringResource(row.tag.label), TvDesign.Caption, if (row.own) accent.accentInk else JellybeamTheme.Grigio)
             }
         }
     }
@@ -385,34 +391,17 @@ private fun RoomName(name: String) {
 
 /**
  * docs/15 §4: [inert] keeps the pill focusable but ignores Select, since a disabled focused node drops focus.
- * Focus draws an accent-sheen [focusRing] outside the pill; a primary pill adds a ground-coloured gap inside it.
  */
 @Composable
-private fun Pill(label: String, onClick: () -> Unit, modifier: Modifier, inert: Boolean = false, primary: Boolean = false) {
+private fun LobbyPill(label: String, onClick: () -> Unit, modifier: Modifier, inert: Boolean = false, primary: Boolean = false) {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    val accent = LocalAccent.current
-    val fill = if (primary) accent.accent else Color.Transparent
-    Box(
-        modifier = modifier
-            .focusRing(focused, 50.dp, accent.accentSheen, width = PILL_RING, gap = if (primary) PILL_RING else 0.dp)
-            .background(fill, PILL_SHAPE)
-            .then(if (primary) Modifier else Modifier.border(0.5.dp, JellybeamTheme.HairlineStrong, PILL_SHAPE))
-            .clickable(interactionSource = interactionSource, indication = null, onClick = { if (!inert) onClick() })
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-    ) {
-        BasicText(
-            label,
-            style = TextStyle(
-                fontFamily = JellybeamTheme.Archivo,
-                fontWeight = FontWeight.SemiBold,
-                color = when {
-                    primary -> accent.onAccent
-                    inert -> JellybeamTheme.Grigio
-                    else -> JellybeamTheme.Panna
-                },
-                fontSize = 14.sp,
-            ),
-        )
-    }
+    Pill(
+        label = label,
+        focused = focused,
+        metrics = LOBBY_PILL_METRICS,
+        action = modifier.clickable(interactionSource = interactionSource, indication = null) { if (!inert) onClick() },
+        primary = primary && !inert,
+        dim = inert,
+    )
 }

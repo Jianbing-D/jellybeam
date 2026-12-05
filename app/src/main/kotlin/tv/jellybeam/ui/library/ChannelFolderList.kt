@@ -1,8 +1,12 @@
 package tv.jellybeam.ui.library
 
 import android.text.format.DateFormat
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +23,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -31,33 +36,35 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import tv.jellybeam.JellybeamTheme
-import tv.jellybeam.LocalAccent
 import tv.jellybeam.R
+import tv.jellybeam.TvDesign
 import tv.jellybeam.nav.CHANNEL_FOLDER_ITEM_TYPE
-import tv.jellybeam.ui.cards.focusRing
+import tv.jellybeam.ui.common.archivo
+import tv.jellybeam.ui.common.tvControlLift
+import tv.jellybeam.ui.discover.TvBrowseFocusClearance
+import tv.jellybeam.ui.discover.TvBrowseStatus
 import tv.jellybeam.ui.focus.FocusRestorer
 import tv.jellybeam.ui.focus.asFocusTarget
 import tv.jellybeam.ui.focus.focusKey
 import tv.jellybeam.ui.focus.rememberFocusMemory
+import tv.jellybeam.ui.focus.ringClearBringIntoViewSpec
 import uniffi.jellybeam_core.Card
 import uniffi.jellybeam_core.ViewSnapshot
 
-private val ROW_HEIGHT = 64.dp
-private val ROW_GAP = 4.dp
-private val ROW_CORNER = 10.dp
+private val ROW_HEIGHT = 68.dp
+private val ROW_SHAPE = RoundedCornerShape(TvDesign.ControlRadius)
 private val LEADING_WIDTH = 132.dp
 private val TRAILING_WIDTH = 48.dp
 private val ROW_HPADDING = 16.dp
@@ -74,6 +81,7 @@ private const val CONTENT_TYPE_RECORDING = "recording"
  * rendering [state] as rows over a [LazyColumn] with the grid's own focus-restore contract
  * (docs/15-focus-and-selection.md §1.2).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChannelFolderList(
     view: ViewSnapshot,
@@ -82,10 +90,11 @@ fun ChannelFolderList(
     onOpenDetail: (Card) -> Unit,
     isTop: Boolean,
 ) {
-    val accent = LocalAccent.current
     var focusedIndex by remember { mutableStateOf<Int?>(null) }
     val initialFocusRequester = remember { FocusRequester() }
     val listState = remember { LazyListState() }
+    val density = LocalDensity.current
+    val ringSpec = remember(density) { ringClearBringIntoViewSpec(with(density) { TvBrowseFocusClearance.toPx() }) }
 
     // Computed once at the list level, not per row.
     val zone = remember { ZoneId.systemDefault() }
@@ -121,7 +130,7 @@ fun ChannelFolderList(
         isTop = isTop,
         ready = state.items.isNotEmpty(),
         fallback = {
-            if (memory.seeded) {
+            if (memory.seeded && state.items.isNotEmpty()) {
                 val items = state.items
                 val index = listState.firstVisibleItemIndex.coerceIn(0, items.lastIndex)
                 memory.target("card:${items[index].id}") ?: initialFocusRequester.asFocusTarget()
@@ -139,55 +148,59 @@ fun ChannelFolderList(
     ) {
         BasicText(
             text = view.name,
-            modifier = Modifier.padding(horizontal = PAGE_MARGIN, vertical = 24.dp),
-            style = TextStyle(
-                fontFamily = JellybeamTheme.Archivo,
-                fontWeight = FontWeight.Bold,
-                color = JellybeamTheme.Panna,
-                fontSize = 28.sp,
-            ),
+            modifier = Modifier.padding(start = PAGE_MARGIN, end = PAGE_MARGIN, top = TvDesign.SafeVertical, bottom = TvDesign.RowGap),
+            style = archivo(JellybeamTheme.Panna, TvDesign.Title, FontWeight.Bold),
         )
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = PAGE_MARGIN, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(ROW_GAP),
-        ) {
-            itemsIndexed(
-                state.items,
-                key = { _, card -> card.id },
-                contentType = { _, card -> if (card.itemType == CHANNEL_FOLDER_ITEM_TYPE) CONTENT_TYPE_FOLDER else CONTENT_TYPE_RECORDING },
-            ) { index, card ->
-                val isFocused by remember(index) { derivedStateOf { focusedIndex == index } }
+        if (state.items.isEmpty()) {
+            TvBrowseStatus(
+                text = stringResource(if (state.isLoading) R.string.browse_loading_library else R.string.browse_empty_library),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                loading = state.isLoading,
+            )
+        } else CompositionLocalProvider(LocalBringIntoViewSpec provides ringSpec) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(start = PAGE_MARGIN, end = PAGE_MARGIN, top = TvBrowseFocusClearance, bottom = TvDesign.SafeVertical),
+                verticalArrangement = Arrangement.spacedBy(TvDesign.RowGap),
+            ) {
+                itemsIndexed(
+                    state.items,
+                    key = { _, card -> card.id },
+                    contentType = { _, card -> if (card.itemType == CHANNEL_FOLDER_ITEM_TYPE) CONTENT_TYPE_FOLDER else CONTENT_TYPE_RECORDING },
+                ) { index, card ->
+                    val isFocused by remember(index) { derivedStateOf { focusedIndex == index } }
 
-                var rowModifier = Modifier
-                    .fillMaxWidth()
-                    .height(ROW_HEIGHT)
-                    .background(if (isFocused) JellybeamTheme.Surface else Color.Transparent, RoundedCornerShape(ROW_CORNER))
-                    .focusRing(isFocused, cornerRadius = ROW_CORNER, color = accent.accentInk)
-                    .focusKey(memory, "card:${card.id}")
-                    .onFocusChanged { focusState ->
-                        if (focusState.isFocused) {
-                            focusedIndex = index
-                        } else if (focusedIndex == index) {
-                            focusedIndex = null
+                    val rowModifier = Modifier
+                        .fillMaxWidth()
+                        .height(ROW_HEIGHT)
+                        .tvControlLift(isFocused, ROW_SHAPE)
+                        .background(if (isFocused) JellybeamTheme.Panna else JellybeamTheme.GlassSurface, ROW_SHAPE)
+                        .then(if (isFocused) Modifier else Modifier.border(1.dp, JellybeamTheme.GlassBorder, ROW_SHAPE))
+                        .focusKey(memory, "card:${card.id}")
+                        .then(if (index == 0) Modifier.focusRequester(initialFocusRequester) else Modifier)
+                        .onFocusChanged { focusState ->
+                            if (focusState.isFocused) {
+                                focusedIndex = index
+                            } else if (focusedIndex == index) {
+                                focusedIndex = null
+                            }
                         }
-                    }
-                if (index == 0) {
-                    rowModifier = rowModifier.focusRequester(initialFocusRequester)
-                }
-                rowModifier = rowModifier
-                    .clickable { onOpenDetail(card) }
-                    .padding(horizontal = ROW_HPADDING)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            onOpenDetail(card)
+                        }
+                        .padding(horizontal = ROW_HPADDING)
 
-                ChannelFolderRow(
-                    card = card,
-                    zone = zone,
-                    today = today,
-                    use24h = use24h,
-                    modifier = rowModifier,
-                )
+                    ChannelFolderRow(
+                        card = card,
+                        zone = zone,
+                        today = today,
+                        use24h = use24h,
+                        isFocused = isFocused,
+                        modifier = rowModifier,
+                    )
+                }
             }
         }
     }
@@ -203,9 +216,11 @@ private fun ChannelFolderRow(
     zone: ZoneId,
     today: LocalDate,
     use24h: Boolean,
+    isFocused: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val accent = LocalAccent.current
+    val ink = if (isFocused) JellybeamTheme.Notte else JellybeamTheme.Panna
+    val supportingInk = if (isFocused) JellybeamTheme.Notte.copy(alpha = 0.72f) else JellybeamTheme.Panna2
     val isFolder = card.itemType == CHANNEL_FOLDER_ITEM_TYPE
 
     Row(
@@ -218,8 +233,8 @@ private fun ChannelFolderRow(
                     text = stringResource(R.string.library_folder_tag),
                     style = TextStyle(
                         fontFamily = JellybeamTheme.MartianMono,
-                        color = JellybeamTheme.Grigio,
-                        fontSize = 13.sp,
+                        color = supportingInk,
+                        fontSize = TvDesign.Caption,
                     ),
                 )
             } else {
@@ -233,13 +248,13 @@ private fun ChannelFolderRow(
                     dateLine?.let {
                         BasicText(
                             text = it,
-                            style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna, fontSize = 15.sp),
+                            style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = ink, fontSize = TvDesign.Body),
                         )
                     }
                     timeLine?.let {
                         BasicText(
                             text = it,
-                            style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = JellybeamTheme.Panna2, fontSize = 13.sp),
+                            style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = supportingInk, fontSize = TvDesign.Caption),
                         )
                     }
                 }
@@ -251,12 +266,7 @@ private fun ChannelFolderRow(
                 text = card.name,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = TextStyle(
-                    fontFamily = JellybeamTheme.Archivo,
-                    fontWeight = FontWeight.SemiBold,
-                    color = JellybeamTheme.Panna,
-                    fontSize = 20.sp,
-                ),
+                style = archivo(ink, TvDesign.Section, FontWeight.SemiBold),
             )
             if (!isFolder) {
                 card.overview?.takeIf { it.isNotBlank() }?.let { overview ->
@@ -264,7 +274,7 @@ private fun ChannelFolderRow(
                         text = overview,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 14.sp),
+                        style = archivo(supportingInk, TvDesign.Caption),
                     )
                 }
             }
@@ -274,15 +284,15 @@ private fun ChannelFolderRow(
             when {
                 isFolder -> BasicText(
                     text = "›",
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = JellybeamTheme.Grigio, fontSize = 22.sp),
+                    style = archivo(supportingInk, TvDesign.Section),
                 )
                 card.played -> BasicText(
                     text = "✓",
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = accent.accentInk, fontSize = 18.sp),
+                    style = archivo(ink, TvDesign.Body),
                 )
                 card.positionTicks > 0 -> BasicText(
                     text = stringResource(R.string.library_resume_tag),
-                    style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = accent.accentInk, fontSize = 11.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.MartianMono, color = supportingInk, fontSize = TvDesign.Caption),
                 )
             }
         }

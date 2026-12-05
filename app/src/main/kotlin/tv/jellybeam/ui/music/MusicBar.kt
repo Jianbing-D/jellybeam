@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.music
 
+import tv.jellybeam.TvDesign
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
@@ -262,7 +263,6 @@ internal fun MusicBar(
     actions: MusicBarActions,
     modifier: Modifier = Modifier,
 ) {
-    val accent = LocalAccent.current
     val start by animateDpAsState(
         if (drawerOpen) DRAWER_EDGE else SPINE_EDGE,
         tween(if (drawerOpen) DRAWER_OPEN_MS else DRAWER_CLOSE_MS),
@@ -287,11 +287,11 @@ internal fun MusicBar(
             .padding(start = start)
             .background(JellybeamTheme.Surface)
             .drawBehind {
-                // docs/29 §8.4: a 2 dp accent progress line on a hairline track along the top edge.
+                // Subtle GlassBorder hairline track with a 2 dp Panna progress fill along the top edge.
                 val h = 2.dp.toPx()
-                drawRect(JellybeamTheme.Hairline, size = Size(size.width, h))
+                drawRect(JellybeamTheme.GlassBorder, size = Size(size.width, 1.dp.toPx()))
                 val fraction = if (model.durationMs > 0L) position.value.toFloat() / model.durationMs else 0f
-                drawRect(accent.accent, size = Size(size.width * fraction.coerceIn(0f, 1f), h))
+                drawRect(JellybeamTheme.Panna, size = Size(size.width * fraction.coerceIn(0f, 1f), h))
             }
             .onFocusChanged { hasFocus = it.hasFocus }
             .onPreviewKeyEvent { event ->
@@ -329,7 +329,7 @@ private fun TimeReadout(position: State<Long>, durationMs: Long) {
         text = stringResource(R.string.music_time_pair, formatTrackTime(position.value), formatTrackTime(durationMs)),
         modifier = Modifier.padding(end = 6.dp),
         maxLines = 1,
-        style = monoStyle(JellybeamTheme.Panna2, 11),
+        style = monoStyle(JellybeamTheme.Panna2, TvDesign.Caption),
     )
 }
 
@@ -344,13 +344,13 @@ private fun NowPlayingBlock(model: MusicBarModel, notice: String?, imageUrl: Mus
             .fillMaxHeight()
             // The ring draws outside the block, so 6 dp keeps it off the progress line and inside the title-safe line.
             .padding(vertical = 6.dp)
-            .focusRing(focused, cornerRadius = 4.dp, color = accent.accentInk)
+            .focusRing(focused, cornerRadius = TvDesign.ControlRadius, color = TvDesign.FocusRingColor, width = TvDesign.FocusRingWidth, gap = TvDesign.FocusRingGap)
             .clickable(interactionSource = interaction, indication = null, onClick = onOpen)
             .padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        SquareArt(model.art, imageUrl, model.title, Modifier.size(40.dp).clip(RoundedCornerShape(2.dp)))
+        SquareArt(model.art, imageUrl, model.title, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CurrentDot(color = accent.accentInk, modifier = Modifier.padding(end = 7.dp), pulsing = model.isPlaying)
@@ -366,15 +366,15 @@ private fun NowPlayingBlock(model: MusicBarModel, notice: String?, imageUrl: Mus
                     text = line.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = PannaB3, fontSize = 12.sp),
+                    style = TextStyle(fontFamily = JellybeamTheme.Archivo, color = PannaB3, fontSize = TvDesign.Caption),
                 )
                 // docs/29 §8.4: the bar's own state lines are accentInk mono, never Ambra.
-                is BarLine2.Notice -> BasicText(line.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = monoStyle(accent.accentInk, 11))
+                is BarLine2.Notice -> BasicText(line.text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = monoStyle(accent.accentInk, TvDesign.Caption))
                 BarLine2.ConnectionLost -> BasicText(
                     text = stringResource(R.string.music_bar_connection_lost).uppercaseUi(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = monoStyle(accent.accentInk, 11),
+                    style = monoStyle(accent.accentInk, TvDesign.Caption),
                 )
             }
         }

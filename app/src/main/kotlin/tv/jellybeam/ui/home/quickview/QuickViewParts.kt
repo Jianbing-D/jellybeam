@@ -1,5 +1,6 @@
 package tv.jellybeam.ui.home.quickview
 
+import tv.jellybeam.TvDesign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -37,7 +38,8 @@ internal val Int.pxSp: TextUnit get() = (this / 2f).sp
 internal fun archivo(px: Int, color: Color, weight: FontWeight = FontWeight.Normal) =
     tv.jellybeam.ui.common.archivo(color, px.pxSp, weight, letterSpacing = TextUnit.Unspecified)
 
-internal fun mono(px: Int, color: Color, weight: FontWeight = FontWeight.Normal) = monoStyle(color, px.pxSp, weight)
+internal fun mono(px: Int, color: Color, weight: FontWeight = FontWeight.Normal) =
+    monoStyle(color, px.coerceAtLeast(26).pxSp, weight)
 
 @Composable
 internal fun QvText(text: String, style: TextStyle, modifier: Modifier = Modifier, maxLines: Int = 1) {
@@ -47,7 +49,7 @@ internal fun QvText(text: String, style: TextStyle, modifier: Modifier = Modifie
 /** Mono labels are written to fit their column, so they are never ellipsized (designer review S6). */
 @Composable
 internal fun QvLabel(text: String, style: TextStyle, modifier: Modifier = Modifier) {
-    BasicText(text = text, modifier = modifier, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Visible)
+    BasicText(text = text, modifier = modifier, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
 }
 
 /**
@@ -76,8 +78,8 @@ internal fun QvPill(
         padding = padHorizontalPx.px,
         gap = 10.px,
         glyph = (textPx + 4).px,
-        text = textPx.pxSp,
-        trailing = 16.pxSp,
+        text = textPx.coerceAtLeast(26).pxSp,
+        trailing = TvDesign.Caption,
         border = borderDp,
     )
     Pill(
@@ -100,8 +102,8 @@ internal fun QvPill(
 internal fun QvEmptyTile(modifier: Modifier = Modifier, content: @Composable () -> Unit = {}) {
     Box(
         modifier = modifier
-            .background(JellybeamTheme.Surface, RoundedCornerShape(4.px))
-            .border(1.dp, JellybeamTheme.Hairline, RoundedCornerShape(4.px)),
+            .background(JellybeamTheme.Surface, RoundedCornerShape(TvDesign.CardRadius))
+            .border(1.dp, JellybeamTheme.Hairline, RoundedCornerShape(TvDesign.CardRadius)),
         contentAlignment = Alignment.BottomStart,
     ) { content() }
 }
