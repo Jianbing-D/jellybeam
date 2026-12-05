@@ -1,7 +1,5 @@
 package tv.jellybeam.ui.focus
 
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.ScrollState
@@ -10,29 +8,33 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
+import androidx.compose.ui.relocation.bringIntoView
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.roundToInt
 
 /**
- * Scroll-target distance that brings [targetTop]..[targetBottom] inside 0..[viewportHeight] with
- * minimal movement, clamping tall rects to [viewportHeight] from their top edge.
+ * Pure helper: clamps [targetTop]..[targetBottom] to [viewportHeight] from its top edge and
+ * returns the minimal scroll delta to bring it inside `scrollOffset..(scrollOffset + viewportHeight)`.
  */
 internal fun latestBringIntoViewDelta(
     targetTop: Float,
     targetBottom: Float,
     viewportHeight: Float,
+    scrollOffset: Float = 0f,
 ): Float {
     if (viewportHeight <= 0f) return 0f
-    val clampedBottom = if (targetBottom - targetTop > viewportHeight) {
-        targetTop + viewportHeight
+    val relTop = targetTop - scrollOffset
+    val relBottom = targetBottom - scrollOffset
+    val clampedBottom = if (relBottom - relTop > viewportHeight) {
+        relTop + viewportHeight
     } else {
-        targetBottom
+        relBottom
     }
     return when {
-        targetTop < 0f && clampedBottom > viewportHeight -> 0f
-        targetTop < 0f -> targetTop
+        relTop < 0f && clampedBottom > viewportHeight -> 0f
+        relTop < 0f -> relTop
         clampedBottom > viewportHeight -> clampedBottom - viewportHeight
         else -> 0f
     }
@@ -40,7 +42,9 @@ internal fun latestBringIntoViewDelta(
 
 /**
  * Intercepts descendant bring-into-view requests right after `.verticalScroll(scrollState)` so rapid
- * D-pad repeats cancel any stale scroll animation before animating straight to the latest target.
+ * D-pad repeats cancel any stale scroll animation and forward the clamped target rect straight to
+ * `verticalScroll`'s own bring-into-view responder (preserving `LocalBringIntoViewSpec` and scroll
+ * coordinates in both Up and Down directions).
  */
 internal fun Modifier.latestBringIntoView(scrollState: ScrollState): Modifier =
     this then LatestBringIntoViewElement(scrollState)
@@ -60,25 +64,20 @@ private data class LatestBringIntoViewElement(
     }
 }
 
-private val BRING_INTO_VIEW_SPEC = tween<Float>(
-    durationMillis = 180,
-    easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f),
-)
-
 private class LatestBringIntoViewNode(
     var scrollState: ScrollState,
 ) : Modifier.Node(), BringIntoViewModifierNode, LayoutAwareModifierNode {
 
-    private var coordinates: LayoutCoordinates? = null
+    private var hasBeenPlaced = false
     private val mutex = MutatorMutex()
     private var pendingRequests = 0
 
     override fun onPlaced(coordinates: LayoutCoordinates) {
-        this.coordinates = coordinates
+        hasBeenPlaced = true
     }
 
     override fun onDetach() {
-        coordinates = null
+        hasBeenPlaced = false
         pendingRequests = 0
     }
 
@@ -86,37 +85,30 @@ private class LatestBringIntoViewNode(
         childCoordinates: LayoutCoordinates,
         boundsProvider: () -> Rect?,
     ) {
-        val myCoordinates = coordinates
-        if (!isAttached || myCoordinates == null || !myCoordinates.isAttached || !childCoordinates.isAttached) {
-            throw CancellationException("BringIntoView node or child is detached")
-        }
-        val childBounds = boundsProvider() ?: throw CancellationException("BringIntoView bounds unavailable")
-
-        val localOrigin = myCoordinates.localPositionOf(childCoordinates, childBounds.topLeft)
-        val rawRect = Rect(localOrigin, childBounds.size)
-        val viewport = scrollState.viewportSize.toFloat().let { if (it > 0f) it else myCoordinates.size.height.toFloat() }
-        val clampedRect = if (viewport > 0f && rawRect.height > viewport) {
-            rawRect.copy(bottom = rawRect.top + viewport)
-        } else {
-            rawRect
-        }
-
+        val replacing = pendingRequests > 0
         pendingRequests++
         try {
-            // Cancel any in-flight Default-priority animation so stale frames cannot fight the new target.
-            if (pendingRequests > 1) {
-                scrollState.scroll(MutatePriority.UserInput) {}
-            }
             mutex.mutate {
-                val delta = latestBringIntoViewDelta(
-                    targetTop = clampedRect.top,
-                    targetBottom = clampedRect.bottom,
-                    viewportHeight = viewport,
-                )
-                if (delta != 0f) {
-                    val target = (scrollState.value + delta).roundToInt().coerceIn(0, scrollState.maxValue)
-                    if (target != scrollState.value) {
-                        scrollState.animateScrollTo(target, animationSpec = BRING_INTO_VIEW_SPEC)
+                // Cancel any in-flight Default-priority animation so stale frames cannot fight the
+                // replacement target before forwarding to verticalScroll's responder.
+                if (replacing) {
+                    scrollState.scroll(MutatePriority.UserInput) {}
+                }
+                bringIntoView {
+                    if (!isAttached || !hasBeenPlaced || !childCoordinates.isAttached) {
+                        throw CancellationException("BringIntoView node or child is detached")
+                    }
+                    val coordinates = requireLayoutCoordinates()
+                    val childRect = boundsProvider()
+                        ?: throw CancellationException("BringIntoView bounds unavailable")
+                    val rect = childRect.translate(
+                        coordinates.localBoundingBoxOf(childCoordinates, clipBounds = false).topLeft,
+                    )
+                    val viewport = scrollState.viewportSize
+                    if (viewport > 0 && rect.height > viewport) {
+                        rect.copy(bottom = rect.top + viewport)
+                    } else {
+                        rect
                     }
                 }
             }

@@ -54,5 +54,7 @@ class UiSoundsLogicTest {
         assertEquals(100f, latestBringIntoViewDelta(targetTop = 100f, targetBottom = 1_000f, viewportHeight = 600f), 0f)
         // Tall target starting above viewport aligns its top edge to 0.
         assertEquals(-80f, latestBringIntoViewDelta(targetTop = -80f, targetBottom = 820f, viewportHeight = 600f), 0f)
+        // Content-space target above a scrolled viewport must scroll back up.
+        assertEquals(-380f, latestBringIntoViewDelta(targetTop = 120f, targetBottom = 220f, viewportHeight = 600f, scrollOffset = 500f), 0f)
     }
 }
