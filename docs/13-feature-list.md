@@ -997,6 +997,8 @@ public display.)*
 Transcoding-by-default, silent/unattended app installation,
 About-window physics.
 
+When NetDiskDirect identifies the selected cloud movie or episode as missing its runtime, the TV reads its media timeline and waits for the server to save the duration before starting the playback reporting session. Leaving during that probe does not count as a play. Once playback starts, Jellyfin applies its configured resume and completion thresholds.
+
 Playback settings include a discrete Quark CDN read-size slider (Off, 2, 4, 8, 16, 32, 50, 64, 100, 128, 200 or 256 MiB). The default and the replacement for the old 1 MiB setting are 2 MiB. With a read size selected, choose 0–4 chunks to prefetch. Zero (the default) reads sequentially. Both settings apply when opening a Quark stream. China Mobile Cloud originals use separate, sequential 4 MiB HTTP ranges, with bounded retries at the next unread byte after a premature end of response. Signed China Mobile links renew through the original playback route before expiry or once on HTTP 403; the next validated byte range resumes at the first unread byte.
 
 On movie and episode detail pages with saved progress, Resume continues at the saved position and the adjacent Play action starts the selected source from the beginning. Movie and episode detail pages show the file source below Play. Selecting another copy uses that Jellyfin item’s own playback address and saved position. Sources are scoped to the current library and episode.

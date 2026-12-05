@@ -25,6 +25,25 @@ public sealed class MeasuredRuntimeController : ControllerBase
     public MeasuredRuntimeController(ILibraryManager library, IUserManager users) =>
         (this.library, this.users) = (library, users);
 
+    private static bool Eligible(BaseItem? item, global::Jellyfin.Database.Implementations.Entities.User user)
+    {
+        if (item is not (Movie or Episode) || !item.IsVisible(user) || item.GetPlayAccess(user) != PlayAccess.Full) return false;
+        var path = item.Path ?? "";
+        return path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase) &&
+            (path.StartsWith("/jf-media/网盘/夸克网盘/", StringComparison.Ordinal) ||
+             path.StartsWith("/jf-media/网盘/中国移动云盘/", StringComparison.Ordinal) ||
+             path.StartsWith("/jf-media/网盘/115网盘/", StringComparison.Ordinal));
+    }
+
+    [HttpGet("{id:guid}/MeasuredRuntime")]
+    public IActionResult Status(Guid id)
+    {
+        var user = users.GetUserById(User.GetUserId());
+        if (user is null) return Unauthorized();
+        var item = library.GetItemById(id);
+        return Eligible(item, user) && !(item!.RunTimeTicks > 0) ? Ok(new { needsRuntime = true }) : NoContent();
+    }
+
     [HttpPost("{id:guid}/MeasuredRuntime")]
     public async Task<IActionResult> Record(Guid id, [FromQuery] Guid source, [FromQuery] long ticks, CancellationToken ct)
     {
@@ -40,13 +59,8 @@ public sealed class MeasuredRuntimeController : ControllerBase
         try
         {
             var item = library.GetItemById(id);
-            if (item is not (Movie or Episode) || !item.IsVisible(user) || item.GetPlayAccess(user) != PlayAccess.Full) return NotFound();
-            var path = item.Path ?? "";
-            if (!path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase) ||
-                !(path.StartsWith("/jf-media/网盘/夸克网盘/", StringComparison.Ordinal) ||
-                  path.StartsWith("/jf-media/网盘/中国移动云盘/", StringComparison.Ordinal) ||
-                  path.StartsWith("/jf-media/网盘/115网盘/", StringComparison.Ordinal))) return NoContent();
-            if (item.RunTimeTicks > 0) return NoContent();
+            if (!Eligible(item, user)) return NotFound();
+            if (item!.RunTimeTicks > 0) return NoContent();
             var prior = item.RunTimeTicks;
             item.RunTimeTicks = ticks;
             try { await library.UpdateItemAsync(item, item.GetParent(), ItemUpdateType.MetadataEdit, CancellationToken.None); }

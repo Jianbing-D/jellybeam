@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -406,6 +407,8 @@ interface CoreGateway {
 
     /** Whether the launch restore has returned, without suspending. */
     fun accountRestoredNow(): Boolean
+
+    suspend fun prepareMeasuredRuntime(itemId: String, mediaSourceId: String?, epoch: ULong) {}
 
     /** Negotiates playback for [itemId] and starts a fresh reporting session. Direct Play only
      * (CLAUDE.md hard rule): throws [CoreException.WouldTranscode] instead of returning a plan.
@@ -918,6 +921,7 @@ internal class RealCoreGateway(
     private val authorizationRecovery: AuthorizationRecoveryCoordinator = authorizationRecoveryCoordinator,
     /** docs/31 §9: registered with the change listener; `null` leaves remote commands dropped by the core. */
     private val remoteControl: RemoteControlListener? = null,
+    private val runtimePreflight: tv.jellybeam.player.RuntimePreflight? = null,
 ) : CoreGateway {
     override suspend fun updater(facts: uniffi.jellybeam_core.InstalledUpdateFacts): uniffi.jellybeam_core.AppUpdater =
         ffi("updater") { updater(facts) }
@@ -1315,6 +1319,20 @@ internal class RealCoreGateway(
                 } finally {
                     accountRestored.complete(Unit)
                 }
+            }
+        }
+    }
+
+    override suspend fun prepareMeasuredRuntime(itemId: String, mediaSourceId: String?, epoch: ULong) {
+        val probe = runtimePreflight ?: return
+        if (mediaSourceId != null && mirrorItemId(mediaSourceId) != mirrorItemId(itemId)) return
+        withContext(Dispatchers.IO) {
+            val auth = core.await().imageUrlPrefix() ?: return@withContext
+            if (auth.epoch != epoch) throw CoreException.AccountChanged()
+            try {
+                probe.prepare(auth, itemId)
+            } catch (e: java.io.IOException) {
+                throw CoreException.Api("Could not verify media duration: ${e.message}")
             }
         }
     }

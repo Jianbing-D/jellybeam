@@ -1618,6 +1618,8 @@ class PlaybackViewModel internal constructor(
         // noticed, so it must run inside NonCancellable and its plan go through
         // adoptPlan (an owner cleared meanwhile has already retired the request).
         val startup = try {
+            gateway.prepareMeasuredRuntime(itemId, tracks?.mediaSourceId, request.accountEpoch)
+            if (currentRequest != request || !ownershipOpen(request)) return
             withContext(NonCancellable) {
                 // The settings read is independent of playback negotiation;
                 // starting both before either is awaited collapses two
