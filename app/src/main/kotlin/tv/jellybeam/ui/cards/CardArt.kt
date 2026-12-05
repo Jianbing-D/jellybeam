@@ -473,6 +473,10 @@ private object SkeletonPulse {
                     driverJob = launch {
                         try {
                             val motion = coroutineContext[MotionDurationScale]
+                            // Compose's MotionDurationScaleImpl lazily writes its mutable state on
+                            // first read; prime it outside snapshotFlow's read-only snapshot.
+                            val initialScale = motion?.scaleFactor ?: 1f
+                            if (initialScale <= 0f) alpha.snapTo(SKELETON_PULSE_MIN_ALPHA)
                             snapshotFlow { (motion?.scaleFactor ?: 1f) > 0f }.collectLatest { enabled ->
                                 if (enabled) {
                                     while (true) {
