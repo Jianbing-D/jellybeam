@@ -85,7 +85,7 @@ import tv.jellybeam.ui.focus.requestFocusUntilSuccess
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import tv.jellybeam.ui.common.serverHostLabel
-import tv.jellybeam.ui.common.tvControlLift
+import tv.jellybeam.ui.common.UiSounds
 import tv.jellybeam.ui.music.CurrentDot
 import tv.jellybeam.ui.music.LocalMusicBarInset
 import tv.jellybeam.ui.music.NoteGlyph
@@ -664,6 +664,7 @@ private fun DrawerRow(
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    LaunchedEffect(isFocused) { if (isFocused) UiSounds.focusMoved() }
     val shape = RoundedCornerShape(TvDesign.ControlRadius)
     val fill = when {
         isFocused -> JellybeamTheme.Panna
@@ -680,7 +681,6 @@ private fun DrawerRow(
         modifier = modifier
             .fillMaxWidth()
             .height(if (subline != null) ENTRY_HEIGHT + NOW_PLAYING_EXTRA else ENTRY_HEIGHT)
-            .tvControlLift(isFocused, shape)
             .background(fill, shape)
             .semantics { selected = isCurrent }
             .clickable(interactionSource = interactionSource, indication = null, enabled = enabled, onClick = onClick)

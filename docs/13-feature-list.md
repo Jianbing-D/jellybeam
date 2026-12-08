@@ -1,5 +1,7 @@
 # Jellybeam TV — feature list
 
+The Android TV launcher displays JellyBeam. In the detail-page navigation drawer, the focused row changes fill and text in place while the selected destination retains its dot.
+
 ## Shipped
 
 **Brand & identity** — the Jellybeam identity throughout: adaptive launcher icon

@@ -2,7 +2,7 @@
 <!-- docs/27 §4: French. \u00A0 is the no-break space French puts before : ; ? ! and inside « ». -->
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="press_back_again_to_exit">Appuyez de nouveau sur Retour pour quitter Jellybeam</string>
-    <string name="app_name">Range TV</string>
+    <string name="app_name">JellyBeam</string>
     <string name="external_playback_invalid">Lecture impossible\u00A0: la demande externe n\'est pas valide</string>
     <string name="external_playback_sign_in_required">Connectez-vous à Jellybeam avant de lancer une lecture externe</string>
 

@@ -25,7 +25,7 @@ internal object MenuSpine {
 
     /** A quiet closed strip; the open panel keeps enough tint to separate its text from the page. */
     const val CLOSED_FILL_ALPHA = 0.40f
-    const val OPEN_FILL_ALPHA = 0.96f
+    const val OPEN_FILL_ALPHA = 1f
 
     const val OPEN_MS = 220
     const val CLOSE_MS = 160
